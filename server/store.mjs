@@ -20,7 +20,7 @@ export function matches(password, stored) {
   const [salt, expected] = stored.split('.');
   return timingSafeEqual(derive(password, salt), Buffer.from(expected, 'hex'));
 }
-// Share PINs must be recoverable for "Copy share message". Account passwords never are.
+// Staff can retrieve a quotation PIN separately from its link.
 export function seal(value) {
   const nonce = randomBytes(12);
   const cipher = createCipheriv('aes-256-gcm', key, nonce);
@@ -54,7 +54,6 @@ CREATE TABLE IF NOT EXISTS photos(
 CREATE TABLE IF NOT EXISTS offices(id TEXT PRIMARY KEY,label TEXT,address TEXT);
 CREATE TABLE IF NOT EXISTS fx(code TEXT PRIMARY KEY,rate TEXT,updated INTEGER,manual TEXT);
 CREATE TABLE IF NOT EXISTS fx_log(at INTEGER,code TEXT,rate TEXT,staff TEXT REFERENCES users);
-CREATE TABLE IF NOT EXISTS drafts(staff TEXT PRIMARY KEY REFERENCES users,payload TEXT,updated INTEGER);
 CREATE TABLE IF NOT EXISTS series(year INTEGER PRIMARY KEY,n INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS quotes(
   id INTEGER PRIMARY KEY, number TEXT NOT NULL, revision INTEGER NOT NULL,
@@ -84,6 +83,22 @@ export function atomic(work) {
     throw e;
   }
 }
+// Older installs stored just one encrypted draft per account. Copy the sealed
+// bytes in the same transaction as the schema change, without re-encoding them.
+atomic(() => {
+  const columns = all('PRAGMA table_info(drafts)');
+  const legacy = columns.length > 0 && !columns.some((column) => column.name === 'id');
+  if (legacy) db.exec('ALTER TABLE drafts RENAME TO single_drafts');
+  db.exec(`CREATE TABLE IF NOT EXISTS drafts(
+    id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
+    staff TEXT NOT NULL REFERENCES users, payload TEXT NOT NULL, updated INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS drafts_by_staff ON drafts(staff,updated DESC);`);
+  if (legacy) {
+    db.exec(`INSERT INTO drafts(staff,payload,updated)
+             SELECT staff,payload,updated FROM single_drafts WHERE payload IS NOT NULL;
+             DROP TABLE single_drafts;`);
+  }
+});
 export const categories = {
   ME: 'Medical equipment',
   SI: 'Surgical instruments',

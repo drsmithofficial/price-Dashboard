@@ -629,6 +629,104 @@ main.wrap {
 .page-heading p {
   font-size: 14px;
 }
+.draft-toolbar,
+.draft-stats,
+.draft-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  justify-content: space-between;
+}
+.draft-toolbar .primary {
+  margin-left: auto;
+}
+.draft-stats {
+  margin: 22px 0 8px;
+}
+.draft-stats b {
+  color: var(--navy);
+}
+.draft-row {
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 14px;
+  padding: 17px 0;
+  border-top: 1px solid var(--border);
+}
+.draft-details {
+  display: grid;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.draft-details b {
+  font-size: 16px;
+  color: var(--navy);
+}
+.draft-details span {
+  color: var(--muted);
+  font-size: 13px;
+}
+.draft-actions {
+  gap: 8px;
+}
+.draft-actions button {
+  font-size: 13px;
+  padding: 10px 12px;
+}
+.draft-actions button svg,
+.draft-confirm svg {
+  width: 16px;
+  height: 16px;
+}
+.draft-actions .outline {
+  color: var(--blue);
+}
+.discard-link {
+  color: #b7293f;
+}
+.discard-link:hover {
+  background: #fff1f3;
+}
+.discard-confirm {
+  background: #b7293f;
+  color: #fff;
+}
+.discard-confirm:hover {
+  background: #981a30;
+}
+dialog[aria-label='Discard draft?'] p {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+  .draft-row {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 10px;
+    align-items: start;
+  }
+  .draft-actions {
+    grid-column: 1/-1;
+  }
+  .draft-actions button {
+    flex: 1;
+    min-height: 44px;
+  }
+  .draft-toolbar {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+  .draft-toolbar .primary {
+    margin: 0;
+  }
+  .draft-toolbar .search {
+    min-width: 0;
+    flex: none;
+  }
+  .draft-confirm {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+}
 .toolbar {
   padding: 22px 24px;
 }
@@ -794,8 +892,37 @@ main.wrap {
   gap: 20px;
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
-.three {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+.link-validity {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 16px;
+  color: var(--navy);
+  font-weight: 750;
+}
+.link-validity small {
+  margin-top: 4px;
+}
+.day-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.day-field input[type='number'] {
+  width: 108px;
+}
+@media (max-width: 480px) {
+  .day-field {
+    width: 100%;
+  }
+  .day-field input[type='number'] {
+    flex: 1;
+  }
 }
 .line,
 .review {
@@ -933,6 +1060,106 @@ body:has(dialog[open]) {
 }
 .summary h2 {
   margin-bottom: 6px;
+}
+.pin-panel,
+.pin-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.pin-panel {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin: 16px 0;
+  padding: 12px 16px;
+  border: 1px solid #dbe7fa;
+  border-radius: 12px;
+  background: #f3f7ff;
+}
+.pin-label {
+  flex: 1 1 205px;
+  overflow-wrap: anywhere;
+  color: var(--navy);
+}
+.pin-label small {
+  margin-top: 3px;
+}
+.pin-label .pin-note {
+  color: #994800;
+}
+.pin-controls output {
+  min-width: 78px;
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--navy);
+  letter-spacing: 2px;
+  font-variant-numeric: tabular-nums;
+  user-select: all;
+}
+.pin-controls button {
+  font-size: 13px;
+  color: var(--blue);
+  padding: 9px 12px;
+  gap: 6px;
+  min-height: 40px;
+}
+.pin-controls button svg {
+  width: 16px;
+  height: 16px;
+}
+.pin-controls .icon {
+  width: 40px;
+}
+.pin-list .pin-panel {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: white;
+  border-top: 1px solid var(--border);
+  padding: 15px 0;
+}
+.pin-list {
+  margin-top: 16px;
+}
+.pin-intro + .search {
+  max-width: none;
+}
+@media (max-width: 600px) {
+  .history-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+    gap: 8px;
+  }
+  .history-actions button {
+    font-size: 12px;
+    padding: 10px 4px;
+    gap: 5px;
+    min-height: 44px;
+  }
+  .history-actions .primary {
+    grid-column: 1/-1;
+  }
+  .pin-panel {
+    padding: 12px 10px;
+  }
+  .pin-controls {
+    width: 100%;
+    gap: 4px;
+  }
+  .pin-controls output {
+    margin-right: auto;
+    min-width: 68px;
+    letter-spacing: 1.5px;
+  }
+  .pin-controls button {
+    font-size: 12px;
+    padding: 9px 7px;
+    min-height: 44px;
+  }
+  .pin-controls .icon {
+    width: 36px;
+  }
 }
 .dialog-body .hint {
   margin: 14px 0 8px;

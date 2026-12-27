@@ -13,7 +13,7 @@ const dir = mkdtempSync(join(tmpdir(), 'swm-tests-'));
 process.env.SWM_DATA = dir;
 process.env.SWM_PORT = String(randomInt(20000, 30000));
 const { serve, port } = await import('../server/app.mjs');
-const { get, run, passwordHash, db, token, importProducts } = await import('../server/store.mjs');
+const { get, run, passwordHash, db, token, seal, unseal, hash, importProducts } = await import('../server/store.mjs');
 const { financialYear, day } = await import('../server/quotes.mjs');
 const password = token();
 for (const role of ['owner', 'employee', 'admin'])
@@ -55,10 +55,8 @@ const editor = {
   ],
   rate: '1',
   currency: 'INR',
-  pin: '123456',
   office: 'Test',
-  days: 2,
-  imageDays: 1
+  days: 2
 };
 test('Financial year starts at midnight in India on April 1', () => {
   assert.equal(financialYear(Date.parse('2027-03-31T18:29:59Z')), 2026);
@@ -99,11 +97,12 @@ test('Account protection, manual rates and price calculations', async () => {
 test('Draft, client warning, protected quotes, renewal, immutable revision and expiry', async () => {
   const staff = await login('employee'),
     admin = await login('admin');
-  await request('draft', staff, editor);
-  assert.deepEqual(await request('draft', staff), editor);
-  await request('save', staff, { ...editor, confirmations: [] }, 422);
+  const ref = await request('draft', staff, { ...editor, draftId: null });
+  assert.deepEqual(await request('draft?id=' + ref.draftId, staff), { ...editor, ...ref });
+  await request('save', staff, { ...editor, ...ref, confirmations: [] }, 422);
+  assert.equal((await request('drafts', staff)).length, 1);
   assert.equal(get('SELECT count(*) n FROM confirmed_prices').n, 0);
-  const q = await request('save', staff, editor);
+  const q = await request('save', staff, { ...editor, ...ref });
   const bed = (await request('prices', admin, { currency: 'INR', margins: { item2: 50 } })).items.find((p) => p.id === 'item2');
   assert.equal(bed.shared, true);
   assert.equal(bed.amount, '567.00');
@@ -114,25 +113,70 @@ test('Draft, client warning, protected quotes, renewal, immutable revision and e
   assert.match(q.number, /000001$/);
   assert.equal(q.data.items[1].amount, '567.00');
   assert.equal(q.data.items[0].original, undefined);
-  assert.equal(await request('draft', staff), null);
+  assert.equal((await request('drafts', staff)).length, 0);
+  await request('discard-draft', staff, { ...ref, confirmed: true }, 409);
   assert.equal((await request('clients', staff, { email: 'a@b' })).length, 1);
   assert.equal((await request('session', admin)).quotes.length, 1);
   assert.equal((await request('renew', admin, { ...editor, id: q.id }, 403)).error.includes('creator'), true);
-  const { message } = await request('share', staff, { id: q.id });
-  const link = message.split('\n')[1];
-  assert.match(await (await fetch(link)).text(), /Enter the six-digit PIN/);
-  const postPin = (pin) => fetch(link, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ pin }) });
-  assert.equal((await postPin('999999')).status, 401);
-  const grant = await postPin(editor.pin);
-  assert.equal(grant.status, 303);
-  const text = await (await fetch(link, { headers: { cookie: grant.headers.get('set-cookie').split(';')[0] } })).text();
-  assert.match(text, /125.00/);
+  for (const days of [0, 1.5, 366, undefined]) await request('save', staff, { ...editor, days }, 400);
+  const { pin } = await request('quotation-pin', staff, { id: q.id });
+  assert.match(pin, /^\d{6}$/);
+  assert.equal('pin' in q.access, false);
+  await request('pdf?id=' + q.id, staff, undefined, 404);
+  const result = await request('share', staff, { id: q.id });
+  assert.deepEqual(Object.keys(result).sort(), ['expires', 'url']);
+  const link = result.url;
+  assert.match(link, /\/view\/[\w-]{43}$/);
+  assert.equal(result.expires, get('SELECT start FROM links WHERE quote=?', q.id).start + 2 * day);
+  assert.deepEqual(await request('share', staff, { id: q.id }), result);
+  const settings = { id: q.id, created: q.access.created, previousDays: 2, days: 4 };
+  await request('validity', '', settings, 401);
+  await request('validity', admin, settings, 403);
+  for (const days of [0, 366, 1.5]) await request('validity', staff, { ...settings, days }, 400);
+  const prior = get('SELECT * FROM links WHERE quote=?', q.id);
+  // The older portal issued a viewer cookie and started photo access independently.
+  const visitor = token();
+  run('INSERT INTO visits VALUES(?,?,?)', hash(visitor), prior.token, Date.now() + day);
+  run('UPDATE links SET imagesStart=start-60000,imageDays=1 WHERE quote=?', q.id);
+  for (const suffix of ['', '/0']) {
+    const oldView = await fetch(link + suffix, { headers: { cookie: 'viewer=' + visitor } });
+    assert.match(await oldView.text(), /Enter the six-digit PIN/);
+  }
+  const changed = await request('validity', staff, settings);
+  assert.equal(changed.access.expires, prior.start + 4 * day);
+  assert.equal(changed.revision, q.revision);
+  assert.deepEqual(changed.data, q.data);
+  const updated = get('SELECT * FROM links WHERE quote=?', q.id);
+  assert.equal(updated.pin, prior.pin);
+  assert.equal(updated.imagesStart, prior.start);
+  assert.equal(updated.imageDays, 4);
+  assert.equal((await request('share', staff, { id: q.id })).url, link);
+  await request('validity', staff, settings, 409);
+  const locked = await fetch(link);
+  assert.equal(locked.headers.get('cache-control'), 'no-store');
+  const lockedHtml = await locked.text();
+  assert.match(lockedHtml, /Enter the six-digit PIN/);
+  assert.doesNotMatch(lockedHtml, /Customer|New Delhi|125\.00|CONFIDENTIAL|<table>/);
+  const postPin = (value) => fetch(link, { method: 'POST', body: new URLSearchParams({ pin: value }) });
+  assert.equal((await postPin('')).status, 401);
+  assert.equal((await postPin(pin === '999999' ? '000000' : '999999')).status, 401);
+  const grant = await postPin(pin);
+  assert.equal(grant.status, 200);
+  assert.equal(grant.headers.get('set-cookie'), null);
+  const text = await grant.text();
+  assert.match(text, /125\.00/);
   assert.match(text, /CONFIDENTIAL/);
   assert.doesNotMatch(text, /original|margin:25%|100.00<|@18%/);
-  await request('renew', staff, { ...editor, id: q.id });
+  assert.match(await (await fetch(link)).text(), /Enter the six-digit PIN/);
+  for (let i = 0; i < 8; i++) assert.equal((await postPin('invalid')).status, 401);
+  assert.equal((await postPin(pin)).status, 429);
+  await request('renew', staff, { id: q.id, days: 3 });
+  await request('validity', staff, { ...settings, previousDays: 3 }, 409);
   assert.equal((await fetch(link)).status, 410);
-  const copy = await request('share', staff, { id: q.id });
-  const newLink = copy.message.split('\n')[1];
+  const { url: newLink } = await request('share', staff, { id: q.id });
+  assert.notEqual(newLink, link);
+  // Verify PIN display and copying with a leading-zero fixture.
+  run('UPDATE links SET pin=? WHERE quote=? AND revoked IS NULL', seal('002345'), q.id);
   await request('save', admin, { ...editor, revise: q.id }, 403);
   const next = await request('save', staff, { ...editor, revise: q.id });
   assert.equal(next.number, q.number);
@@ -142,7 +186,64 @@ test('Draft, client warning, protected quotes, renewal, immutable revision and e
   await request('save', staff, { ...editor, revise: q.id }, 409);
   const last = await request('share', staff, { id: next.id });
   run('UPDATE links SET start=? WHERE quote=?', Date.now() - day * 4, next.id);
-  assert.equal((await fetch(last.message.split('\n')[1])).status, 410);
+  await request('validity', staff, { id: next.id, previousDays: next.access.days, created: next.access.created, days: 10 }, 409);
+  assert.equal((await fetch(last.url)).status, 410);
+  assert.equal((await fetch(last.url, { method: 'POST', body: new URLSearchParams({ pin }) })).status, 410);
+});
+test('All signed-in staff can retrieve PINs, without sharing the quotation or changing link validity', async () => {
+  run('INSERT INTO users VALUES(?,?,?,?,?)', 'colleague', 'Another employee', 'Sales', 'employee', passwordHash(password));
+  const other = await login('colleague');
+  await request('quotation-pins', '', undefined, 401);
+  await request('quotation-pin', '', { id: 1 }, 401);
+  const rows = await request('quotation-pins', other);
+  assert.equal(rows.length, 2);
+  assert.ok(rows.every((q) => !('pin' in q) && !('client' in q) && !('staff' in q)));
+  assert.deepEqual((await request('session', other)).quotes, []);
+  const current = rows.find((q) => q.current),
+    archived = rows.find((q) => !q.current);
+  await request('quote?id=' + current.id, other, undefined, 403);
+  await request('quotation-pin', other, { id: 999999 }, 404);
+  const before = get('SELECT start,imagesStart,revoked FROM links WHERE quote=? AND revoked IS NULL', current.id);
+  for (const who of [other, await login('employee'), await login('owner'), await login('admin')]) {
+    const expected = unseal(get('SELECT pin FROM links WHERE quote=? AND revoked IS NULL', current.id).pin);
+    assert.deepEqual(await request('quotation-pin', who, { id: current.id }), { pin: expected, status: 'expired' });
+    assert.deepEqual(await request('quotation-pin', who, { id: archived.id }), { pin: '002345', status: 'archived' });
+  }
+  assert.deepEqual(get('SELECT start,imagesStart,revoked FROM links WHERE quote=? AND revoked IS NULL', current.id), before);
+  assert.equal(get("SELECT count(*) n FROM events WHERE staff='colleague' AND action='Viewed quotation PIN'").n, 2);
+});
+test('Separate drafts, account isolation, stale tabs and discard without touching saved history', async () => {
+  const staff = await login('employee'),
+    admin = await login('admin');
+  const saved = await request('session', staff);
+  const start = (name) => request('draft', staff, { ...editor, draftId: null, client: { ...editor.client, name } });
+  const one = await start('First client'),
+    two = await start('Second client');
+  assert.notEqual(one.draftId, two.draftId);
+  assert.equal((await request('session', staff)).draftCount, 2);
+  assert.deepEqual(await request('drafts', admin), []);
+  await request('drafts', '', undefined, 401);
+  await request('draft?id=' + one.draftId, admin, undefined, 409);
+  await request('discard-draft', admin, { ...one, confirmed: true }, 409);
+  await request('draft', admin, { ...editor, ...one }, 409);
+  await request('discard-draft', staff, one, 400);
+  const current = await request('draft', staff, { ...editor, ...one });
+  assert.equal(current.draftId, one.draftId);
+  assert.ok(current.draftVersion > one.draftVersion);
+  await request('discard-draft', staff, { ...one, confirmed: true }, 409);
+  await request('save', staff, { ...editor, ...one }, 409);
+  const list = await request('drafts', staff);
+  assert.equal(list.length, 2);
+  assert.equal(list[0].id, current.draftId);
+  assert.ok(list.every((row) => !('pin' in row)));
+  await request('discard-draft', staff, { ...current, confirmed: true });
+  await request('draft', staff, { ...editor, ...current }, 409);
+  assert.deepEqual(
+    (await request('drafts', staff)).map((r) => r.id),
+    [two.draftId]
+  );
+  assert.deepEqual((await request('session', staff)).quotes, saved.quotes);
+  await request('discard-draft', staff, { ...two, confirmed: true });
 });
 function testSheet(format) {
   const file = utils.book_new();
@@ -201,7 +302,7 @@ test('Shared selling prices require explicit confirmation, with no overwriting o
     await request('confirm-price', user, price('18'), 409);
   }
 });
-test('Full browser workflow, upload, PDF and protected preview', { timeout: 50000 }, async () => {
+test('Full browser workflow, PI upload and link-only sharing', { timeout: 50000 }, async () => {
   importProducts([{ sheet: 'HF', code: 'test4', row: 4, cost: null, name: 'Unpriced Table' }]);
   const executablePath = [
     process.env.SWM_BROWSER,
@@ -210,7 +311,8 @@ test('Full browser workflow, upload, PDF and protected preview', { timeout: 5000
     '/usr/bin/chromium'
   ].find((p) => p && existsSync(p));
   const browser = await chromium.launch({ executablePath });
-  const p = await browser.newPage({ viewport: { width: 1366, height: 870 }, permissions: ['clipboard-read', 'clipboard-write'] });
+  const context = await browser.newContext({ viewport: { width: 1366, height: 870 }, permissions: ['clipboard-read', 'clipboard-write'] });
+  const p = await context.newPage();
   const errors = [];
   p.on('pageerror', (e) => errors.push(e.message));
   p.on('console', (e) => {
@@ -331,6 +433,9 @@ test('Full browser workflow, upload, PDF and protected preview', { timeout: 5000
     await click('[data-act=custom]');
     await p.fill('[data-custom]', 'Manual');
     await p.fill('[data-amount]', '43');
+    assert.equal(await p.locator('#editor [name=pin], #editor [name=imageDays]').count(), 0);
+    assert.equal(await p.inputValue('[name=days]'), '');
+    await p.fill('[name=days]', '3');
     await shot('editor');
     await p.setViewportSize({ width: 375, height: 810 });
     await fit();
@@ -338,7 +443,43 @@ test('Full browser workflow, upload, PDF and protected preview', { timeout: 5000
     await p.setViewportSize({ width: 1366, height: 870 });
     await p.waitForFunction(() => document.querySelector('#save-status')?.textContent === 'Draft saved');
     await p.reload();
-    await click('.banner [data-act=quote]');
+    await click('.banner [data-act=drafts]');
+    await p.waitForSelector('.draft-row');
+    assert.equal(await p.locator('.draft-row').count(), 1);
+    await click('dialog [data-act=new-quote]');
+    await click('dialog[aria-label="Choose currency"] .step-back');
+    await click('dialog [data-act=new-quote]');
+    await click('[data-code=AED]');
+    await p.fill('[name=name]', 'Second clinic with a long name for checking the mobile layout');
+    assert.equal(await p.locator('#steps button').innerText(), 'Back to drafts');
+    await click('#steps button');
+    await p.waitForSelector('.draft-row');
+    assert.equal(await p.locator('.draft-row').count(), 2);
+    await shot('drafts-desktop');
+    await p.setViewportSize({ width: 375, height: 810 });
+    await fit();
+    await shot('drafts-mobile');
+    await p.setViewportSize({ width: 320, height: 690 });
+    await fit();
+    assert.ok(await p.locator('dialog[open]').evaluate((el) => el.scrollWidth <= el.clientWidth));
+    await p.fill('#draft-search', 'Manual');
+    assert.match(await p.locator('.draft-row').innerText(), /New clinic/);
+    await p.fill('#draft-search', 'New clinic');
+    assert.equal(await p.locator('.draft-row').count(), 1);
+    await click('[data-act=resume-draft]');
+    await p.waitForSelector('#editor');
+    assert.equal(await p.locator('[data-act=discard-draft]:visible').count(), 0);
+    const secondTab = await p.context().newPage();
+    secondTab.setDefaultTimeout(5000);
+    await secondTab.goto(base);
+    await secondTab.click('.banner [data-act=drafts]');
+    const activeRow = secondTab.locator('.draft-row').filter({ hasText: 'New clinic' });
+    await activeRow.waitFor();
+    assert.match(await activeRow.innerText(), /Open in another tab/);
+    assert.equal(await activeRow.locator('button').count(), 0);
+    await secondTab.close();
+    await p.bringToFront();
+    await p.setViewportSize({ width: 1366, height: 870 });
     assert.equal(await p.inputValue('[data-amount]'), '43');
     assert.equal(await p.inputValue('[data-margin]'), '27');
     await click('#editor [type=submit]');
@@ -349,43 +490,130 @@ test('Full browser workflow, upload, PDF and protected preview', { timeout: 5000
     await click('#editor [type=submit]');
     await p.check('#accept-price');
     await click('#confirm-price');
-    await p.waitForSelector('dialog [data-act=copy]');
+    await p.waitForSelector('dialog [data-act=share]');
+    assert.equal(await p.locator('[data-act=pdf],[data-act=copy]').count(), 0);
+    const savedPin = p.locator('dialog[open] .pin-controls output');
+    assert.equal(await savedPin.innerText(), '••••••');
+    await click('dialog [data-act=show-pin]');
+    await p.waitForFunction(() => /^\d{6}$/.test(document.querySelector('.pin-controls output').textContent));
+    const revealed = await savedPin.innerText();
+    await click('[data-act=copy-pin]');
+    assert.equal(await p.evaluate(() => navigator.clipboard.readText()), revealed);
+    assert.equal(get('SELECT start FROM links ORDER BY rowid DESC LIMIT 1').start, null);
+    await click('dialog [data-act=show-pin]');
+    assert.equal(await savedPin.innerText(), '••••••');
+    await p.setViewportSize({ width: 320, height: 690 });
+    await click('dialog [data-act=show-pin]');
+    await fit();
+    assert.ok(await p.locator('dialog[open]').evaluate((el) => el.scrollWidth <= el.clientWidth));
+    await click('dialog [data-act=show-pin]');
+    await p.setViewportSize({ width: 1366, height: 870 });
     await shot('saved');
-    const downloaded = p.waitForEvent('download', { timeout: 15000 });
-    await click('[data-act=pdf]');
-    const download = await downloaded;
-    assert.equal(await download.failure(), null);
-    const pdfBytes = await (await import('node:fs/promises')).readFile(await download.path());
-    const pdfLookup = await p.request.post(base + '/api/lookup?format=pdf', { headers: { 'X-SWM': '1' }, data: pdfBytes });
-    const pdfData = await pdfLookup.json();
-    assert.equal(pdfLookup.status(), 200, pdfData.error);
+    await click('[data-act=share]');
+    await p.waitForFunction(() => document.querySelector('#toast')?.textContent.startsWith('Link copied.'));
+    const url = await p.evaluate(() => navigator.clipboard.readText());
+    assert.equal(url, base + '/view/' + get('SELECT token FROM links ORDER BY rowid DESC LIMIT 1').token);
+    assert.equal(get('SELECT days FROM links ORDER BY rowid DESC LIMIT 1').days, 3);
+    // Reopen from history, then adjust the existing link without creating another.
+    await click('dialog[open] [data-act=close]');
+    await click('#records [data-act=detail]');
+    await click('dialog[open] [data-act=validity]');
+    const validity = 'dialog[aria-label="Edit validity"]';
+    assert.equal(await p.inputValue(validity + ' [name=days]'), '3');
+    await click(validity + ' .step-back');
+    assert.equal(get('SELECT days FROM links ORDER BY rowid DESC LIMIT 1').days, 3);
+    await click('dialog[open] [data-act=validity]');
+    await p.setViewportSize({ width: 320, height: 690 });
+    await p.fill(validity + ' [name=days]', '7');
+    assert.match(await p.locator(validity + ' .expiry-preview').innerText(), /Expires on/);
+    await fit();
+    assert.ok(await p.locator(validity).evaluate((el) => el.scrollWidth <= el.clientWidth));
+    await shot('edit-validity');
+    await click(validity + ' .primary');
+    await p.waitForFunction(() => document.querySelector('#toast')?.textContent === 'Link validity updated.');
+    assert.equal(get('SELECT days FROM links ORDER BY rowid DESC LIMIT 1').days, 7);
+    await p.setViewportSize({ width: 1366, height: 870 });
+    await click('dialog[open] [data-act=share]');
+    await p.waitForFunction(() => document.querySelector('#toast')?.textContent.startsWith('Link copied.'));
+    assert.equal(await p.evaluate(() => navigator.clipboard.readText()), url);
+    const customer = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    customer.setDefaultTimeout(5000);
+    customer.on('pageerror', (e) => errors.push(e.message));
+    // Build an independent text fixture for the PI importer.
+    await customer.setContent('<p>1. Monitor</p><p>2. Manual</p>');
+    const pdfLookup = await p.request.post(base + '/api/lookup?format=pdf', { headers: { 'X-SWM': '1' }, data: await customer.pdf() });
     assert.deepEqual(
-      pdfData.rows.map((row) => row.name),
+      (await pdfLookup.json()).rows.map((r) => r.name),
       ['Monitor', 'Manual']
     );
-    if (process.env.SWM_SHOTS) await download.saveAs(join(process.env.SWM_SHOTS, 'quote.pdf'));
-    await click('[data-act=copy]');
-    await p.waitForFunction(() => document.querySelector('#toast')?.textContent.startsWith('Message copied'));
-    const msg = await p.evaluate(() => navigator.clipboard.readText());
-    const customer = await browser.newPage({ viewport: { width: 390, height: 844 } });
-    customer.setDefaultTimeout(3500);
-    customer.on('response', (r) => {
-      if (r.status() >= 400) console.log('Customer response', r.request().method(), r.status());
-    });
-    await customer.goto(msg.split('\n')[1]);
-    await customer.fill('input[name=pin]', msg.match(/PIN: (\d+)/)[1]);
-    await customer.click('button');
-    await customer.waitForSelector('.watermark').catch(async (err) => {
-      console.log((await customer.locator('body').innerText()).slice(0, 160));
-      throw err;
-    });
+    await customer.goto(url);
+    await customer.waitForSelector('#unlock');
+    if (process.env.SWM_SHOTS) await customer.screenshot({ path: join(process.env.SWM_SHOTS, 'locked.png') });
+    assert.doesNotMatch(await customer.content(), /New clinic|127\.00|Monitor|<table>|photoAccess/);
+    await customer.fill('input[name=pin]', revealed === '999999' ? '000000' : '999999');
+    await customer.click('#unlock button');
+    await customer.waitForSelector('[role=alert]');
+    assert.equal(await customer.locator('table').count(), 0);
+    await customer.fill('input[name=pin]', revealed);
+    await customer.click('#unlock button');
+    await customer.waitForSelector('.watermark');
     assert.match(await customer.locator('table').innerText(), /127.00/);
-    const imageUrl = await customer.getAttribute('a', 'href');
-    assert.equal((await customer.request.get(imageUrl)).status(), 200);
+    const imageUrl = await customer.getAttribute('form[target=_blank]', 'action');
+    const imageLocked = await customer.request.get(imageUrl);
+    assert.doesNotMatch(await imageLocked.text(), /New clinic|class="photo"|data:image\/webp/);
+    const opened = customer.context().waitForEvent('page', { timeout: 5000 });
+    await customer.click('.photo-link');
+    const photo = await opened;
+    await photo.waitForSelector('.photo', { timeout: 5000 });
+    assert.equal(await photo.locator('.photo').evaluate((el) => el.naturalWidth), 100);
+    await photo.close();
+    await customer.reload();
+    await customer.waitForSelector('#unlock');
+    assert.equal(await customer.locator('table').count(), 0);
+    assert.equal(await customer.inputValue('[name=pin]'), '');
     await customer.goto(imageUrl);
-    await customer.waitForSelector('.photo');
-    assert.equal(await customer.locator('.photo').evaluate((el) => el.naturalWidth), 100);
+    await customer.waitForSelector('#unlock');
+    assert.equal(await customer.locator('.photo').count(), 0);
+    await p.bringToFront();
     await click('dialog [data-act=close]');
+    await click('[data-act=pin-list]');
+    await p.waitForSelector('.pin-list .pin-panel');
+    assert.equal(await p.locator('.pin-list .pin-panel').count(), 3);
+    await shot('quotation-pins');
+    await p.setViewportSize({ width: 320, height: 690 });
+    await p.fill('#pin-search', '000002');
+    assert.equal(await p.locator('.pin-list .pin-panel').count(), 1);
+    await click('.pin-list [data-act=show-pin]');
+    await p.waitForSelector('.pin-list [data-act=copy-pin]:visible');
+    assert.equal(await p.locator('.pin-list output').innerText(), revealed);
+    await fit();
+    assert.ok(await p.locator('dialog[open]').evaluate((el) => el.scrollWidth <= el.clientWidth));
+    await shot('quotation-pins-mobile');
+    await click('dialog[open] .step-back');
+    await p.setViewportSize({ width: 1366, height: 870 });
+    await click('.page-heading [data-act=drafts]');
+    await p.waitForSelector('.draft-row');
+    assert.equal(await p.locator('.draft-row').count(), 1);
+    assert.match(await p.locator('.draft-row').innerText(), /Second clinic/);
+    await click('[data-act=discard-draft]');
+    await click('.draft-confirm [data-act=close]');
+    assert.equal(await p.locator('.draft-row').count(), 1);
+    await click('[data-act=discard-draft]');
+    await click('[data-act=confirm-discard]');
+    await p.waitForSelector('.draft-list .empty');
+    await click('.draft-dialog .step-back');
+    assert.equal(await p.locator('#records .client').count(), 3);
+    await click('.page-heading [data-act=new-quote]');
+    await click('[data-code=INR]');
+    await p.fill('[name=name]', 'Reload straight after typing');
+    await p.reload();
+    await click('.banner [data-act=drafts]');
+    await p.waitForSelector('.draft-row');
+    assert.match(await p.locator('.draft-row').innerText(), /Reload straight after typing/);
+    await click('[data-act=discard-draft]');
+    await click('[data-act=confirm-discard]');
+    await p.waitForSelector('.draft-list .empty');
+    await click('.draft-dialog .step-back');
     await click('nav [data-act=home]');
     await click('.banner [data-act=lookup]');
     await p.setInputFiles('#rate-file', {
@@ -427,7 +655,41 @@ test('Full browser workflow, upload, PDF and protected preview', { timeout: 5000
     await click('[data-act=profile]');
     await click('[data-act=logout]');
     await p.waitForSelector('#login');
+    await p.fill('#username', 'colleague');
+    await p.fill('#password', password);
+    await click('#login [type=submit]');
+    await click('nav [data-act=history]');
+    await p.waitForSelector('#records .empty');
+    await click('[data-act=pin-list]');
+    await p.waitForSelector('.pin-list .pin-panel');
+    const archive = p.locator('.pin-list .pin-panel').filter({ hasText: 'Archived' });
+    await archive.locator('[data-act=show-pin]').click();
+    await archive.locator('[data-act=copy-pin]').click();
+    assert.equal(await p.evaluate(() => navigator.clipboard.readText()), '002345');
+    await p.fill('#pin-search', '000002');
+    await click('.pin-list [data-act=show-pin]');
+    await p.waitForSelector('.pin-list [data-act=copy-pin]:visible');
+    assert.equal(await p.locator('.pin-list output').innerText(), revealed);
     assert.deepEqual(errors, []);
+
+    const idlePage = await browser.newPage();
+    idlePage.setDefaultTimeout(5000);
+    const start = Date.now();
+    await idlePage.clock.install({ time: new Date(start) });
+    await idlePage.clock.pauseAt(new Date(start + 60000));
+    const auth = await idlePage.request.post(base + '/api/login', { headers: { 'X-SWM': '1' }, data: { username: 'admin', password } });
+    assert.equal(auth.status(), 200);
+    await idlePage.goto(base);
+    await idlePage.waitForSelector('.groups');
+    await idlePage.clock.fastForward(899000);
+    assert.ok(await idlePage.isVisible('#workspace'));
+    await idlePage.clock.fastForward(1000);
+    await idlePage.waitForSelector('#login');
+    assert.equal(await idlePage.locator('#login-alert').textContent(), '');
+    assert.equal(await idlePage.isVisible('#login-alert'), false);
+    assert.equal(await idlePage.isVisible('#toast'), false);
+    assert.equal((await (await idlePage.request.get(base + '/api/session')).json()).user, null);
+    await idlePage.close();
   } catch (e) {
     await shot('test-error');
     console.log('Browser errors:', errors);

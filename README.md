@@ -14,13 +14,33 @@ Use the white **Back to…** button to return to the previous page or dialog. Fr
 
 For missing rates, choose **Add price** or enter a final selling price in a quotation. Review the item, currency and amount, then tick the declaration and confirm. The first confirmed price is recorded with the account, time and exchange rate. All staff use it for future quotations without an additional margin. Draft entries alone never publish prices.
 
+## Sharing a quotation
+
+Enter a validity period of 1 to 365 days and save the quotation. **Share** copies only the link. Send the six-digit PIN separately. The first share starts the validity period for the quotation and its images. Sharing again leaves the expiry unchanged. Renewing access creates a new link and PIN and invalidates the previous link.
+
+Opening or refreshing the link requires the PIN. The server checks the PIN before returning quotation details. Recipients can view product images from the unlocked page. After 15 minutes, opening an image may require the PIN again. The portal does not offer a quotation download.
+
+The creator can open a saved quotation and choose **Edit validity**. The period is measured from the first share. Saving changes keeps the link and PIN and applies the new expiry to the quotation and its images. For expired links, use **Renew access**.
+
+## Finding a saved quotation PIN
+
+Every signed-in account can open **Quotations → Quotation PINs**, search by quotation number and choose **Show PIN**. The same control appears in saved quotation details. Select **Copy PIN** to copy only the six digits. The directory lists quotation numbers, revision numbers and dates for all staff. The usual history and original price permissions still apply.
+
+Each reveal records the staff account, time and quotation ID without logging the PIN. Viewing a PIN does not start or extend the link's validity. After a renewal, only the replacement PIN is shown. Expired and archived quotation links remain inactive.
+
+## Unfinished quotations
+
+Open **Drafts** on the dashboard or Quotations page to search your own unfinished quotations, newest first. Choose **New quotation** to start separately, or **Resume** to continue one. Editing autosaves into the same draft. Going back to the drafts list or leaving for the dashboard or Quotations closes it. A blank form without edits is not saved.
+
+Choose **Discard** on a closed draft and confirm to remove it. Saving a quotation also clears only its own draft. Neither action clears other drafts, saved quotations, previous revisions or confirmed product prices. The first start after this update carries forward each staff member's existing draft.
+
 ## Storage and migration
 
 The local store is in `%LOCALAPPDATA%\SWM Rates Portal`. Never place it inside `src`, `dist` or a public web directory. The SQLite file contains account verifiers, products, rates, offices, drafts, quotation revisions, access records and the photo library. The separate `portal.key` is needed to read encrypted PINs, gallery references and drafts.
 
 Stop the service before copying the entire data directory, including the key and any SQLite sidecar files, into a protected backup. Keep the application source and lockfile with the migration plan. Set `SWM_DATA` before running setup or starting the service to select another private directory. A fresh directory starts empty. Use this installed directory for the real presentation. Never put passwords, gallery URLs or stock costs in frontend JavaScript.
 
-The app binds only to 127.0.0.1. Share URLs and PDF image links currently refer to this computer. For hosting, configure the public HTTPS origin, proxy and cookies, migrate the private database and key, and regenerate local links. Rotate local credentials before making the service available to other machines.
+The app binds only to 127.0.0.1. Shared links currently work only on this computer. For hosting, configure the public HTTPS origin, proxy and cookies, migrate the private database and key, and regenerate local links. Rotate local credentials before making the service available to other machines.
 
 ## Private maintenance
 
@@ -39,4 +59,4 @@ Stock maintenance is intentionally command-line only. Use `node server/setup.mjs
 
 ## Development
 
-Use Node.js 26 and Chrome or Edge, or set `SWM_BROWSER` to a Chromium executable. Run `npm ci` for a new installation, `npm run build` after editing source assets, and `npm test` for the isolated tests. The browser checks run on a private temporary database and exercise login, pricing, draft recovery, client history, photo uploads, PDF output, PIN access and mobile widths. The portal serves a restricted set of dashboard assets. Static site publishing cannot run the SQLite service.
+Use Node.js 26 and Chrome or Edge, or set `SWM_BROWSER` to a Chromium executable. Run `npm ci` for a new installation, `npm run build` after editing source assets, and `npm test` for the isolated tests. The browser checks run on a private temporary database and exercise login, pricing, draft recovery, client history, photo uploads, PDF input, link sharing, PIN access and mobile widths. The portal serves a restricted set of dashboard assets. Static site publishing cannot run the SQLite service.

@@ -1,8 +1,8 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname } from 'node:path';
-import { randomInt } from 'node:crypto';
-import { get, all, run, token, hash, seal, unseal, matches, passwordHash, refreshRates } from './store.mjs';
+import { timingSafeEqual } from 'node:crypto';
+import { get, all, run, token, hash, unseal, matches, passwordHash, refreshRates } from './store.mjs';
 import {
   allow,
   clean,
@@ -10,10 +10,17 @@ import {
   products,
   details,
   readQuote,
+  listDrafts,
+  readDraft,
+  writeDraft,
+  discardDraft,
+  quotationPinList,
+  quotationPin,
   history,
   save,
+  editValidity,
   renew,
-  expose,
+  shareLink,
   elevated,
   activeLink,
   event,
@@ -22,7 +29,7 @@ import {
 } from './quotes.mjs';
 import { photo, upload } from './photos.mjs';
 import { lookup } from './lookup.mjs';
-import { documentHtml, lock, pdf } from './document.mjs';
+import { documentHtml, lock } from './document.mjs';
 
 export const port = Number(process.env.SWM_PORT || 4317);
 const origin = 'http://127.0.0.1:' + port;
@@ -88,12 +95,11 @@ function offices() {
 function bootstrap(u) {
   const fx = all('SELECT code,COALESCE(manual,rate) rate,updated,manual FROM fx ORDER BY code');
   const categories = all('SELECT category,count(*) count FROM products GROUP BY category ORDER BY count DESC');
-  const draft = get('SELECT updated FROM drafts WHERE staff=? AND payload IS NOT NULL', u.id);
   return {
     user: u,
     fx,
     categories,
-    draft,
+    draftCount: get('SELECT count(*) n FROM drafts WHERE staff=?', u.id).n,
     offices: offices(),
     quotes: history(u),
     photoCount: get('SELECT count(*) n FROM photos').n,
@@ -137,23 +143,36 @@ async function request(req, res) {
   const shared = path.match(/^\/view\/([\w-]{43})(?:\/(\d+))?$/);
   if (shared) {
     const [, t, item] = shared;
+    const image = item !== undefined;
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
     res.setHeader(
       'Content-Security-Policy',
-      "default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+      "default-src 'none'; script-src 'self'; connect-src 'self'; img-src data:; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
     );
-    const l = activeLink(t, item !== undefined);
-    if (post) {
+    // Never reuse a previous viewer cookie. Every new navigation starts locked.
+    const params = post ? new URLSearchParams((await body(req, 200)).toString()) : null;
+    const l = activeLink(t, image);
+    if (!post) return html(lock());
+    if (image && params.has('photoAccess')) {
+      const access = hash('photo:' + params.get('photoAccess'));
+      if (!get('SELECT 1 FROM visits WHERE id=? AND link=? AND expires>?', access, t, Date.now())) return html(lock(), 401);
+    } else {
       throttle(t);
-      const ok = new URLSearchParams((await body(req, 200)).toString()).get('pin') === unseal(l.pin);
-      throttle(t, ok);
-      if (!ok) return html(lock('Incorrect PIN. Please try again.'), 401);
-      const sessionId = token();
-      run('INSERT INTO visits VALUES(?,?,?)', hash(sessionId), t, Date.now() + day);
-      setCookie('viewer', sessionId, '/view/' + t);
-      return go(path);
+      const pin = params.get('pin') || '';
+      const valid = /^\d{6}$/.test(pin) && timingSafeEqual(Buffer.from(pin), Buffer.from(unseal(l.pin)));
+      throttle(t, valid);
+      if (!valid) return html(lock('Incorrect PIN. Please try again.'), 401);
     }
-    if (!get('SELECT 1 FROM visits WHERE id=? AND link=? AND expires>?', hash(cookie(req, 'viewer')), t, Date.now())) return html(lock());
-    return html(await documentHtml(readQuote(l.quote), origin + '/view/' + t, item === undefined ? null : Number(item)));
+    const quote = readQuote(l.quote);
+    let photoAccess = '';
+    if (!image && quote.data.items.some((line) => line.image)) {
+      // Only the unlocked document can request its images. No grant goes in a URL.
+      photoAccess = token();
+      run('INSERT INTO visits VALUES(?,?,?)', hash('photo:' + photoAccess), t, Math.min(l.expires, Date.now() + idle));
+    }
+    const content = await documentHtml(quote, origin + '/view/' + t, image ? Number(item) : null, photoAccess, l.expires);
+    if (image) activeLink(t, true);
+    return html(content);
   }
   allow(path.startsWith('/api/'), 'Not found', 404);
   const action = req.method + ' ' + path.slice(5);
@@ -198,7 +217,7 @@ async function request(req, res) {
   if (action === 'GET session') return send(u ? bootstrap(u) : { user: null });
   allow(u, 'Session expired. Sign in again.', 401);
   const sid = hash(cookie(req, 'swm'));
-  if (['GET quote', 'GET pdf', 'POST share'].includes(action)) {
+  if (['GET quote', 'POST share'].includes(action)) {
     const id = Number(action === 'POST share' ? b.id : url.searchParams.get('id'));
     allow(Number.isSafeInteger(id) && id > 0, 'Select a quotation.');
     const grant = clientGrants.get(sid);
@@ -237,21 +256,18 @@ async function request(req, res) {
       run('INSERT INTO fx_log VALUES(?,?,?,?)', Date.now(), b.code, rate, u.id);
       return send(bootstrap(u));
     }
-    case 'GET pin':
-      return send({ pin: String(randomInt(100000, 1000000)) });
-    case 'GET draft': {
-      const draft = get('SELECT payload FROM drafts WHERE staff=?', u.id);
-      return send(draft?.payload ? JSON.parse(unseal(draft.payload)) : null);
-    }
-    case 'POST draft': {
-      run(
-        'INSERT INTO drafts VALUES(?,?,?) ON CONFLICT(staff) DO UPDATE SET payload=excluded.payload,updated=excluded.updated',
-        u.id,
-        seal(JSON.stringify(b)),
-        Date.now()
-      );
-      return send({ ok: true });
-    }
+    case 'GET quotation-pins':
+      return send(quotationPinList());
+    case 'POST quotation-pin':
+      return send(quotationPin(u, b.id));
+    case 'GET drafts':
+      return send(listDrafts(u));
+    case 'GET draft':
+      return send(readDraft(u, url.searchParams.get('id')));
+    case 'POST draft':
+      return send(writeDraft(u, b));
+    case 'POST discard-draft':
+      return send(discardDraft(u, b));
     case 'POST clients': {
       const records = history(u, b);
       if (!elevated(u)) clientGrants.set(sid, { ids: new Set(records.map((r) => r.id)), until: Date.now() + idle });
@@ -261,30 +277,13 @@ async function request(req, res) {
       return send(details(url.searchParams.get('id'), u));
     case 'POST save':
       return send(await save(u, b));
+    case 'POST validity':
+      return send(editValidity(u, b));
     case 'POST renew':
       return send(renew(u, b));
     case 'POST share': {
-      const { q, l } = expose(b.id, u.id, 'share');
-      return send({
-        message:
-          'Price quotation ' +
-          q.number +
-          '\n' +
-          origin +
-          '/view/' +
-          l.token +
-          '\nPIN: ' +
-          unseal(l.pin) +
-          '\nValid until ' +
-          new Date((l.start || Date.now()) + l.days * day).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) +
-          ' IST'
-      });
-    }
-    case 'GET pdf': {
-      const { q, l } = expose(url.searchParams.get('id'), u.id, 'pdf');
-      const buffer = await pdf(q, origin + '/view/' + l.token);
-      res.setHeader('Content-Disposition', 'attachment; filename="' + q.number.replaceAll('/', '-') + '-r' + q.revision + '.pdf"');
-      return send(buffer, 'application/pdf');
+      const { token, expires } = shareLink(b.id, u.id);
+      return send({ url: origin + '/view/' + token, expires });
     }
     case 'GET photos': {
       const term = (url.searchParams.get('q') || '').trim();

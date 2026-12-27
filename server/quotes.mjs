@@ -1,4 +1,5 @@
 import Decimal from 'decimal.js';
+import { randomInt } from 'node:crypto';
 import { get, all, run, atomic, token, seal, unseal, hash } from './store.mjs';
 import { photo } from './photos.mjs';
 
@@ -13,6 +14,71 @@ export function financialYear(ms) {
   return d.getUTCFullYear() - (d.getUTCMonth() < 3 ? 1 : 0);
 }
 export const event = (staff, action, id = null) => run('INSERT INTO events VALUES(?,?,?,?)', Date.now(), staff, action, id);
+const draftConflict = 'This draft was changed or closed elsewhere. Reopen Drafts to see the latest list.';
+export function listDrafts(u) {
+  return all('SELECT id,updated,payload FROM drafts WHERE staff=? ORDER BY updated DESC,id', u.id).map(({ id, updated, payload }) => {
+    const d = JSON.parse(unseal(payload));
+    return {
+      id,
+      updated,
+      client: clean(d.client?.name),
+      products: d.items.map((item) => clean(item?.name)).filter(Boolean),
+      count: d.items.length,
+      currency: clean(d.currency),
+      revision: !!d.revise
+    };
+  });
+}
+export function readDraft(u, id) {
+  const row = get('SELECT payload,updated FROM drafts WHERE staff=? AND id=?', u.id, clean(id));
+  allow(row, draftConflict, 409);
+  const data = JSON.parse(unseal(row.payload));
+  if ('imageDays' in data) {
+    delete data.pin;
+    delete data.imageDays;
+    data.days = '';
+  }
+  return { ...data, draftId: id, draftVersion: row.updated };
+}
+export function writeDraft(u, { draftId, draftVersion, ...data }) {
+  allow(Array.isArray(data.items) && data.client && clean(data.currency), 'Invalid draft.');
+  const payload = seal(JSON.stringify(data));
+  if (draftId === null) {
+    return get(
+      'INSERT INTO drafts(staff,payload,updated) VALUES(?,?,?) RETURNING id AS draftId,updated AS draftVersion',
+      u.id,
+      payload,
+      Date.now()
+    );
+  }
+  allow(clean(draftId) && Number.isSafeInteger(draftVersion), 'Refresh the portal to use the new drafts list.', 409);
+  const updated = get(
+    `UPDATE drafts SET payload=?,updated=max(updated+1,?)
+    WHERE staff=? AND id=? AND updated=? RETURNING id AS draftId,updated AS draftVersion`,
+    payload,
+    Date.now(),
+    u.id,
+    draftId,
+    draftVersion
+  );
+  allow(updated, draftConflict, 409);
+  return updated;
+}
+// Match the version the user actually saw. An old tab cannot overwrite, remove
+// or revive a different version of this draft, even after it becomes a quote.
+function finishDraft(u, { draftId, draftVersion }) {
+  allow(clean(draftId) && Number.isSafeInteger(draftVersion), 'Choose a draft.');
+  const result = run('DELETE FROM drafts WHERE staff=? AND id=? AND updated=?', u.id, draftId, draftVersion);
+  allow(result.changes === 1, draftConflict, 409);
+}
+export function discardDraft(u, data) {
+  allow(data.confirmed === true, 'Confirm that you want to discard this draft.');
+  return atomic(() => {
+    finishDraft(u, data);
+    event(u.id, 'Discarded unsaved draft · ' + data.draftId);
+    return { ok: true };
+  });
+}
 export function currency(code) {
   const r = get('SELECT * FROM fx WHERE code=?', clean(code));
   allow(r, 'Choose a currency.');
@@ -121,19 +187,11 @@ export function savePrice(u, b) {
   });
 }
 export function validateLink(b) {
-  allow(/^\d{6}$/.test(clean(b.pin)), 'Enter a six-digit PIN.');
-  for (const days of [b.days, b.imageDays]) allow(Number.isInteger(days) && days >= 1 && days <= 365, 'Validity must be 1 to 365 days.');
+  allow(Number.isInteger(b.days) && b.days >= 1 && b.days <= 365, 'Enter 1 to 365 days.');
 }
 function createLink(id, b) {
-  run(
-    'INSERT INTO links(token,quote,pin,days,imageDays,created) VALUES(?,?,?,?,?,?)',
-    token(),
-    id,
-    seal(b.pin),
-    b.days,
-    b.imageDays,
-    Date.now()
-  );
+  const pin = String(randomInt(1000000)).padStart(6, '0');
+  run('INSERT INTO links(token,quote,pin,days,imageDays,created) VALUES(?,?,?,?,?,?)', token(), id, seal(pin), b.days, b.days, Date.now());
 }
 export function readQuote(id) {
   const q = get('SELECT * FROM quotes WHERE id=?', Number(id));
@@ -144,18 +202,28 @@ export function readQuote(id) {
   return q;
 }
 export const latestLink = (id) => get('SELECT * FROM links WHERE quote=? AND revoked IS NULL ORDER BY rowid DESC LIMIT 1', id);
+// All signed-in staff can recover a PIN without opening the rest of a colleague's quotation.
+export function quotationPinList() {
+  return all(`SELECT id,number,revision,created,
+    NOT EXISTS(SELECT 1 FROM quotes n WHERE n.number=q.number AND n.revision>q.revision) AS current
+    FROM quotes q ORDER BY id DESC`);
+}
+export function quotationPin(u, id) {
+  allow(Number.isSafeInteger(id) && id > 0, 'Choose a saved quotation.');
+  // Read only the latest issued PIN for this revision. Looking it up must not
+  // start a link's validity period or reactivate a superseded quotation.
+  const l = get('SELECT pin,revoked,start,days FROM links WHERE quote=? ORDER BY rowid DESC LIMIT 1', id);
+  allow(l, 'No PIN found for this quotation.', 404);
+  const status = l.revoked ? 'archived' : l.start && l.start + l.days * day <= Date.now() ? 'expired' : 'current';
+  const pin = unseal(l.pin);
+  event(u.id, 'Viewed quotation PIN', id);
+  return { pin, status };
+}
 export function details(id, u) {
   const q = readQuote(id),
     l = latestLink(q.id);
   if (!elevated(u)) for (const item of q.data.items) delete item.original;
-  if (l)
-    q.access = {
-      days: l.days,
-      imageDays: l.imageDays,
-      expires: l.start ? l.start + l.days * day : null,
-      imageExpires: l.imagesStart ? l.imagesStart + l.imageDays * day : null,
-      ...(u.id === q.staff ? { pin: unseal(l.pin) } : {})
-    };
+  if (l) q.access = { created: l.created, days: l.days, expires: l.start ? l.start + l.days * day : null };
   return q;
 }
 export async function save(u, b) {
@@ -206,9 +274,29 @@ export async function save(u, b) {
       JSON.stringify(data)
     ).lastInsertRowid;
     createLink(id, b);
-    run('UPDATE drafts SET payload=NULL,updated=? WHERE staff=?', now, u.id);
+    if (b.draftId != null) finishDraft(u, b);
     event(u.id, b.revise ? 'Revised' : 'Created', id);
     return details(id, u);
+  });
+}
+export function editValidity(u, b) {
+  validateLink(b);
+  return atomic(() => {
+    const q = readQuote(b.id);
+    allow(q.staff === u.id && q.current, 'Only the creator can edit the latest quotation link.', 403);
+    const link = latestLink(q.id);
+    allow(link && link.created === b.created && link.days === b.previousDays, 'The link has changed. Reopen the quotation.', 409);
+    if (link.start) {
+      const now = Date.now();
+      allow(link.start + link.days * day > now, 'This link has expired. Choose Renew access.', 409);
+      allow(link.start + b.days * day > now, 'Choose a longer period. This date has already passed.');
+    }
+    if (link.days !== b.days) {
+      // Only an explicit change aligns older image settings with the original share date.
+      run('UPDATE links SET days=?,imageDays=?,imagesStart=start WHERE token=?', b.days, b.days, link.token);
+      event(u.id, `Updated link validity from ${link.days} to ${b.days} days`, q.id);
+    }
+    return details(q.id, u);
   });
 }
 export function renew(u, b) {
@@ -239,35 +327,21 @@ export function history(u, term) {
     ...params
   );
 }
-export function activeLink(t, image) {
+export function activeLink(t, image = false) {
   const l = get('SELECT * FROM links WHERE token=?', t);
   allow(l, 'Link unavailable.', 404);
-  const start = image ? l.imagesStart : l.start;
-  const days = image ? l.imageDays : l.days;
-  // A revision preserves existing image links only for the last issued PIN.
-  // A PIN replaced by an explicit renewal must never become usable again.
-  const archivedImage =
-    image &&
-    l.revoked &&
-    !readQuote(l.quote).current &&
-    get('SELECT token FROM links WHERE quote=? ORDER BY rowid DESC LIMIT 1', l.quote)?.token === t;
-  allow(
-    start && start + day * days > Date.now() && (!l.revoked || archivedImage),
-    'This link has expired or has been replaced. Please request a new link.',
-    410
-  );
-  return l;
+  const expires = l.start + l.days * day;
+  // Respect shorter photo access periods on quotations shared before this update.
+  const until = image && l.imagesStart ? Math.min(expires, l.imagesStart + l.imageDays * day) : expires;
+  allow(l.start && until > Date.now() && !l.revoked, 'This link is no longer valid. Please request a new link.', 410);
+  return { ...l, expires: until };
 }
-export function expose(id, staff, kind) {
-  const q = readQuote(id),
-    l = latestLink(q.id);
-  allow(q.current && l, 'This revision is archived. Use the latest quotation.', 409);
+export function shareLink(id, staff) {
+  const l = latestLink(id);
+  allow(l, 'Use the latest quotation.', 409);
   const now = Date.now();
-  if (kind === 'share') {
-    allow(!l.start || l.start + day * l.days > now, 'This link expired. The creator can renew access.');
-    if (!l.start) run('UPDATE links SET start=? WHERE token=?', now, l.token);
-  }
-  if (!l.imagesStart && q.data.items.some((p) => p.image)) run('UPDATE links SET imagesStart=? WHERE token=?', now, l.token);
-  event(staff, kind === 'share' ? 'Shared' : 'Generated PDF', q.id);
-  return { q, l };
+  allow(!l.start || l.start + l.days * day > now, 'This link has expired. The creator can renew access.');
+  if (!l.start) run('UPDATE links SET start=?,imagesStart=COALESCE(imagesStart,?) WHERE token=?', now, now, l.token);
+  event(staff, 'Shared', id);
+  return { token: l.token, expires: (l.start || now) + l.days * day };
 }

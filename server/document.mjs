@@ -1,10 +1,10 @@
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { photo } from './photos.mjs';
 import { allow } from './quotes.mjs';
 
 const logo = 'data:image/png;base64,' + readFileSync(new URL('../src/assets/portal/swm.png', import.meta.url)).toString('base64');
 const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-function frame(content, title = 'Price quotation', view = true) {
+function frame(content, title = 'Quotation access') {
   return `<!doctype html><html lang="en"><head><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1">
  <title>${esc(title)}</title><style>
  *{box-sizing:border-box}body{margin:0;background:#f0f4fa;color:#0a2346;font:15px/1.55 "Segoe UI",Arial,sans-serif;user-select:none}
@@ -17,32 +17,42 @@ function frame(content, title = 'Price quotation', view = true) {
  th:last-child,td:last-child{text-align:right;white-space:nowrap}tr{break-inside:avoid}a{color:#005fcc;font-size:13px}
  footer{margin-top:32px;border-top:1px solid #dde6f2;padding-top:15px;break-inside:avoid}
  .photo{display:block;width:100%;max-height:65vh;object-fit:contain}img{-webkit-user-drag:none}
- .lock{max-width:400px;margin:10vh auto;padding:36px;text-align:center}.lock img{width:220px;max-width:100%}
- button,input{width:100%;padding:14px;border-radius:8px;font:inherit;border:1px solid #ccd9e8;margin:8px 0}
- input{text-align:center;letter-spacing:6px}button{background:#174cc4;color:white;border:0;cursor:pointer}
+ .lock{width:calc(100% - 32px);max-width:410px;min-height:0;margin:0;padding:34px;text-align:center;box-shadow:0 10px 45px #112e5812;border:1px solid #dce5f0;border-radius:18px}
+ body:has(.lock){display:grid;min-height:100dvh;place-items:center;padding-block:20px}
+ .lock img{width:204px;max-width:100%;margin-bottom:12px}
+ .lock h1{font-size:23px;margin:4px 0}
+ .lock p{color:#526584;margin:4px 0 20px}
+ .lock button,.lock input{display:block;width:100%;padding:13px;border-radius:10px;font:inherit;border:1px solid #c7d4e7}
+ .lock input{text-align:center;letter-spacing:7px;font-size:21px;background:#f7faff;outline-color:#2165d5}
+ .lock button{background:#1659cc;color:white;border:0;cursor:pointer;margin-top:14px;font-weight:600}
+ .lock button:hover{background:#0d47ae}
+ .lock button:disabled{opacity:.65}
+ .lock [role=alert]{color:#b72d35}
+ .photo-link{font:inherit;color:#1856bd;background:none;padding:6px 0;border:0;cursor:pointer;text-decoration:underline}
+ .photo-link:focus-visible{outline:2px solid #175dd2}
  .watermark{display:grid;position:fixed;inset:-20vh -25vw;pointer-events:none;overflow:hidden;grid-template-columns:repeat(3,1fr);opacity:.11}
  .watermark b{transform:rotate(-25deg);text-align:center;align-self:center;font-size:clamp(11px,1.2vw,18px);overflow:hidden}
  .watermark b:before{content:"";display:block;width:115px;height:38px;margin:4px auto;background:var(--mark) center / contain no-repeat}
  @media(max-width:620px){main{margin:0;min-height:100vh;border-radius:0;padding:22px}h1{font-size:19px}.right{text-align:left}td,th{padding:10px 4px}body{font-size:13px}}
- @page{size:A4;margin:16mm}
- @media print{${view ? 'html{display:none}' : 'body{background:#fff;font-size:13px;print-color-adjust:exact;-webkit-print-color-adjust:exact}main{margin:0;padding:0}'}}
- </style></head><body>${content}</body></html>`;
+ @media(max-width:480px){.lock{padding:26px 18px}.lock h1{font-size:21px}}
+ @media print{html{display:none}}
+ </style><script src="/dist/assets/portal/viewer.js" defer></script></head><body>${content}</body></html>`;
 }
-export function lock(text = 'Enter the six-digit PIN shared with you.', open = true) {
-  return frame(`<main class="lock"><img alt="Surgical Wholesale Mart" src="${logo}"><h1>Price quotation</h1>
- <p>${esc(text)}</p>${open ? '<form method="post"><input aria-label="Quotation PIN" type="password" name="pin" autocomplete="off" inputmode="numeric" pattern="[0-9]{6}" required maxlength="6" autofocus><button>View securely</button></form>' : ''}</main>`);
+export function lock(text = '', open = true) {
+  return frame(`<main class="lock"><img alt="Surgical Wholesale Mart" src="${logo}"><h1>Quotation access</h1>
+  <p ${text ? 'role="alert"' : ''}>${esc(text || 'Enter the six-digit PIN provided by the sender.')}</p>
+  ${open ? '<form id="unlock" method="post" autocomplete="off"><input aria-label="Quotation PIN" type="password" name="pin" autocomplete="off" inputmode="numeric" pattern="[0-9]{6}" required maxlength="6" autofocus><button>View quotation</button></form>' : ''}</main>`);
 }
-export async function documentHtml(q, url, index = null, view = true) {
+export async function documentHtml(q, url, index, photoAccess, expires) {
   const { client, office, items, author, position, fx } = q.data;
   const number = esc(q.number) + (q.revision > 1 ? ' · Rev. ' + q.revision : '');
   const customer = esc(client.name);
-  const mark = view
-    ? '<div aria-hidden="true" class="watermark" style="--mark:url(' +
-      logo +
-      ')">' +
-      ('<b>CONFIDENTIAL<br>' + customer + ' · ' + number + '</b>').repeat(18) +
-      '</div>'
-    : '';
+  const mark =
+    '<div aria-hidden="true" class="watermark" style="--mark:url(' +
+    logo +
+    ')">' +
+    ('<b>CONFIDENTIAL<br>' + customer + ' · ' + number + '</b>').repeat(18) +
+    '</div>';
   const date = new Date(q.created).toLocaleDateString('en-IN', {
     day: 'numeric',
     month: 'short',
@@ -62,7 +72,9 @@ export async function documentHtml(q, url, index = null, view = true) {
     allow(item?.image, 'Image unavailable.', 404);
     const bytes = await photo(item.image);
     return frame(
-      '<main>' +
+      '<main data-expires="' +
+        expires +
+        '">' +
         head +
         '<h2>' +
         esc(item.name) +
@@ -76,37 +88,14 @@ export async function documentHtml(q, url, index = null, view = true) {
   const lines = items
     .map(
       (p, i) =>
-        `<tr><td>${i + 1}</td><td>${esc(p.name)}${p.image ? '<br><a target="_blank" rel="noreferrer" href="' + url + '/' + i + '">View Product Image</a>' : ''}</td><td>${formatter.format(p.amount)}</td></tr>`
+        `<tr><td>${i + 1}</td><td>${esc(p.name)}${p.image ? `<form method="post" target="_blank" rel="noopener" action="${url}/${i}"><input type="hidden" name="photoAccess" value="${photoAccess}"><button class="photo-link">View product image</button></form>` : ''}</td><td>${formatter.format(p.amount)}</td></tr>`
     )
     .join('');
   return frame(
-    `<main>${head}<div class="col"><div><small>Prepared for</small><br><strong>${customer}</strong><br>${esc(client.address)}<br>${esc(client.phone)}<br>${esc(client.email)}</div>
+    `<main data-expires="${expires}">${head}<div class="col"><div><small>Prepared for</small><br><strong>${customer}</strong><br>${esc(client.address)}<br>${esc(client.phone)}<br>${esc(client.email)}</div>
  <div class="right"><small>Issuing office</small><br><strong>Surgical Wholesale Mart Pvt. Ltd.</strong><br>${esc(office.address)}</div></div>
  <table><thead><tr><th>#</th><th>Product name</th><th>Price (${esc(fx.code)})</th></tr></thead><tbody>${lines}</tbody></table>
  <footer>Prepared by <b>${esc(author)}</b> · ${esc(position)}<p>This is a computer-generated quotation and does not require a signature.</p></footer></main>${mark}`,
-    q.number,
-    view
+    q.number
   );
-}
-const browsers = [
-  process.env.SWM_BROWSER,
-  'C:/Program Files/Google/Chrome/Application/chrome.exe',
-  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
-  '/usr/bin/chromium',
-  '/usr/bin/google-chrome'
-];
-export async function pdf(q, url) {
-  const { chromium } = await import('playwright-core');
-  const browser = await chromium.launch({
-    executablePath: browsers.find((v) => v && existsSync(v)),
-    headless: true,
-    chromiumSandbox: true
-  });
-  try {
-    const page = await browser.newPage({ javaScriptEnabled: false });
-    await page.setContent(await documentHtml(q, url, null, false));
-    return await page.pdf({ format: 'A4', printBackground: true, preferCSSPageSize: true });
-  } finally {
-    await browser.close();
-  }
 }

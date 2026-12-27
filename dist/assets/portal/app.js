@@ -64,19 +64,23 @@ function toast(text) {
 }
 async function api(route, data, method) {
   const isFile = data instanceof File;
+  const body = isFile ? data : JSON.stringify(data);
   const response = await fetch('/api/' + route, {
     method: method || (data === undefined ? 'GET' : 'POST'),
     headers: { 'X-SWM': '1', ...(isFile ? {} : { 'Content-Type': 'application/json' }) },
-    body: isFile ? data : JSON.stringify(data)
+    // Let a pending autosave finish on tab close, within the browser's keepalive limit.
+    keepalive: route === 'draft' && new Blob([body]).size < 60000,
+    body
   });
   const result = await response.json();
   if (!response.ok) {
-    if (response.status === 401 && state?.user) lockScreen('Session expired. Sign in to continue.');
+    if (response.status === 401 && state?.user) lockScreen();
     throw Object.assign(new Error(result.error || 'The request failed.'), { status: response.status });
   }
   return result;
 }
 function report(err) {
+  if (err.status === 401 && !state?.user) return;
   toast(err.message || 'Request failed. Try again.');
 }
 const trail = [];
@@ -109,6 +113,11 @@ function closeAll() {
 }
 function lockScreen(message = '') {
   closeAll();
+  clearTimeout(toastTimer);
+  $('#toast')?.remove();
+  document.title = 'SWM Rates Portal';
+  releaseDraft?.();
+  releaseDraft = null;
   trail.length = 0;
   page = 'home';
   $('#steps').hidden = true;
@@ -141,24 +150,24 @@ function lockScreen(message = '') {
   $('#login-alert').hidden = !message;
   $('#username').focus();
 }
-async function signOut(expired = false) {
+async function signOut() {
   try {
     await flush();
     await api('logout', {});
   } finally {
-    lockScreen(expired ? 'Signed out after 15 minutes of inactivity.' : '');
+    lockScreen();
   }
 }
 function activity() {
   if (!state?.user) return;
   const now = Date.now();
-  if (now - lastActivity > 900000) return void signOut(true).catch(report);
+  if (now - lastActivity > 900000) return void signOut().catch(report);
   if (now - lastActivity > 30000) {
     lastActivity = now;
     api('activity', {}).catch(report);
   }
   clearTimeout(idleTimer);
-  idleTimer = setTimeout(() => signOut(true).catch(report), 900000);
+  idleTimer = setTimeout(() => signOut().catch(report), 900000);
 }
 for (const ev of ['pointerdown', 'keydown', 'touchstart', 'wheel']) document.addEventListener(ev, activity, { passive: true });
 $('#reveal').onclick = () => {
@@ -225,9 +234,10 @@ function snapshot() {
     filterScroll: $('.filters')?.scrollLeft || 0
   };
 }
-function showPrevious() {
+async function showPrevious() {
   const previous = trail.pop();
   if (!previous) return go('home');
+  if (['home', 'history'].includes(previous.page) && previous.label !== 'upload results') await closeDraft();
   if (previous.page === 'rates') {
     ({ category, search, view, limit } = previous);
   }
@@ -314,7 +324,7 @@ function home() {
   main.innerHTML = `<section class="scene banner"><div class="hero-copy">
  <div class="eyebrow">SWM Rates Portal</div><h1>${greeting}, ${esc(state.user.name.split(' ')[0])}</h1>
  <p>${new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
- <div class="row">${btn('Find product rates', 'rates', 'search', 'white')}${uploadListButton('glass')}${btn(draft || state.draft ? 'Resume quotation' : 'New quotation', 'quote', 'plus', 'glass')}</div>
+ <div class="row">${btn('Find product rates', 'rates', 'search', 'white')}${uploadListButton('glass')}${draftButton('glass')}</div>
  </div><img src="../assets/portal/campus.svg" alt=""></section>
  <div class="overview"><div id="map-place"></div>
  <section class="panel"><div class="panel-heading"><h2>Product categories</h2><small>${total} products</small></div>
@@ -343,7 +353,7 @@ function quoteRows(rows) {
 }
 function historyPage() {
   main.innerHTML = `<div class="page-heading"><div><h1>Quotations</h1><p>${state.user.role === 'employee' ? 'Your' : 'All'} saved quotations and revisions</p></div>
- ${btn(draft || state.draft ? 'Resume quotation' : 'New quotation', 'quote', 'plus', 'primary')}</div>
+ <div class="row history-actions">${btn('Quotation PINs', 'pin-list', 'key', 'outline')}${draftButton('outline')}${btn('New quotation', 'new-quote', 'plus', 'primary')}</div></div>
  <section class="panel"><div class="toolbar">${fieldSearch('history-search', 'Search by client, quotation number or employee')}</div><div id="records"></div></section>`;
   const draw = () => {
     const term = $('#history-search').value.trim().toLowerCase();
@@ -473,7 +483,7 @@ async function refreshShared() {
   if (state !== current || version === state.priceVersion || saving || pendingMargins) return;
   const refreshed = await api('session');
   if (state !== current || saving || pendingMargins) return;
-  if (refreshed.user?.id !== current.user.id) return lockScreen('Session expired. Sign in again.');
+  if (refreshed.user?.id !== current.user.id) return lockScreen();
   state = refreshed;
   await changeCurrency(currency);
 }
@@ -536,7 +546,6 @@ function addRate(p) {
   };
 }
 async function lookupList() {
-  if (state.draft && !draft) await ensureDraft();
   await refreshShared();
   const staff = state.user.id;
   const { openList } = await import('./import-rates.js?v=3');
@@ -637,29 +646,162 @@ function drawProducts() {
    .join('')}</div>${list.length > limit ? '<div class="center">' + btn('Show more', 'more', 'chevron-down', 'outline') + '</div>' : ''}`
     : empty('No products found', 'Change the category or search by name.');
 }
-async function ensureDraft() {
-  if (draft) return;
-  if (state.draft) {
-    const saved = await api('draft');
-    if (saved?.items) {
-      draft = saved;
-      margins = { ...margins, ...saved.margins };
+// Keep the editor exclusive across tabs. Database versions also guard changes
+// made from another browser or a previously opened list.
+let releaseDraft = null;
+const lockName = (id) => 'swm-draft-' + id;
+function reserveDraft(id) {
+  if (!navigator.locks) return Promise.resolve(() => {});
+  return new Promise((resolve, reject) => {
+    navigator.locks
+      .request(lockName(id), { ifAvailable: true }, (lock) => {
+        if (!lock) return reject(Error('This draft is open in another tab. Close it there first.'));
+        return new Promise((release) => resolve(release));
+      })
+      .catch(reject);
+  });
+}
+function resetDraft() {
+  clearTimeout(draftTimer);
+  clearTimeout(marginTimer);
+  pendingMargins = false;
+  needSave = false;
+  lookupSeq++;
+  priceSeq++;
+  previousLookup = '';
+  draft = null;
+  currency = '';
+  margins = {};
+  items = [];
+  fx = null;
+  releaseDraft?.();
+  releaseDraft = null;
+}
+async function closeDraft() {
+  if (!draft) return;
+  await flush();
+  resetDraft();
+  renderTop();
+}
+const draftButton = (cls) => btn('Drafts (' + state.draftCount + ')', 'drafts', 'folder', cls);
+function updateDraftCount(n) {
+  state.draftCount = n;
+  const button = main.querySelector('[data-act=drafts]');
+  if (button) button.innerHTML = icon('folder') + 'Drafts (' + n + ')';
+}
+async function openDrafts(searchTerm = '') {
+  await closeDraft();
+  const entries = await api('drafts');
+  if (!state?.user) return;
+  updateDraftCount(entries.length);
+  const d = dialog(
+    'Quotation drafts',
+    `
+    <div class="draft-toolbar">
+      ${fieldSearch('draft-search', 'Search by client or product', searchTerm)}
+      ${btn('New quotation', 'new-quote', 'plus', 'primary')}
+    </div>
+    <div class="draft-stats"><b></b><small>Most recent first</small></div>
+    <div class="draft-list"></div>`,
+    true
+  );
+  d.classList.add('draft-dialog');
+  d.stepName = 'drafts';
+  const query = d.querySelector('#draft-search'),
+    list = d.querySelector('.draft-list');
+  const date = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const title = (row) => row.client || row.products[0] || 'Untitled quotation';
+  const locks = await navigator.locks?.query();
+  const held = new Set(locks?.held.map((l) => l.name));
+  function draw() {
+    const term = query.value.trim().toLowerCase();
+    const visible = entries.filter((r) => [title(r), ...r.products].some((s) => s.toLowerCase().includes(term)));
+    d.querySelector('.draft-stats b').textContent = visible.length + (visible.length === 1 ? ' draft' : ' drafts');
+    query.closest('.search').hidden = !entries.length;
+    list.innerHTML =
+      visible
+        .map((r) => {
+          const details = [
+            r.revision ? 'Revision' : '',
+            r.count + ' item' + (r.count === 1 ? '' : 's'),
+            r.currency,
+            r.client ? r.products.find((name) => name.toLowerCase().includes(term)) || r.products[0] : ''
+          ].filter(Boolean);
+          return `<article class="draft-row" data-draft="${r.id}">
+        <span class="tile t0">${icon('file-text')}</span>
+        <div class="draft-details"><b>${esc(title(r))}</b>
+        <span>${esc(details.join(' · '))}</span><small>${esc(date.format(r.updated))}</small></div>
+        <div class="draft-actions">${
+          held.has(lockName(r.id))
+            ? '<small>Open in another tab</small>'
+            : btn('Resume', 'resume-draft', 'arrow-right', 'outline reverse') + btn('Discard', 'discard-draft', 'trash-2', 'discard-link')
+        }</div></article>`;
+        })
+        .join('') ||
+      (entries.length
+        ? empty('No matching drafts', 'Try another client or product.')
+        : empty('No drafts yet', 'Your unfinished quotations will appear here.', 'folder'));
+  }
+  query.oninput = draw;
+  draw();
+  d.returnStep = (term = '') => ({ label: 'drafts', reopen: () => openDrafts(term) });
+  d.resume = async (id) => {
+    const release = await reserveDraft(id);
+    try {
+      const result = await api('draft?id=' + encodeURIComponent(id));
+      if (!d.open) return release();
+      resetDraft();
+      draft = result;
+      releaseDraft = release;
+      margins = { ...result.margins };
       for (const item of draft.items) if (item.id && item.margin) margins[item.id] = item.margin;
       await changeCurrency(draft.currency);
+      if (!d.open) return resetDraft();
+      go('quote', { returnStep: d.returnStep(query.value) });
       toast('Draft resumed with current exchange rates.');
-      return;
+    } catch (err) {
+      if (releaseDraft === release) resetDraft();
+      else release();
+      throw err;
     }
-  }
-  const { pin } = await api('pin');
+  };
+  d.discard = (id) => {
+    const row = entries.find((r) => r.id === id);
+    const confirm = dialog(
+      'Discard draft?',
+      `
+      <p>Discard the unfinished quotation for <strong>${esc(title(row))}</strong>? This cannot be undone. Saved quotations and confirmed prices will stay unchanged.</p>
+      <div class="row end draft-confirm">${btn('Keep draft', 'close', '', 'outline')}
+      ${btn('Discard draft', 'confirm-discard', 'trash-2', 'discard-confirm')}</div>`
+    );
+    confirm.querySelector('.outline').focus();
+    confirm.accept = async () => {
+      const release = await reserveDraft(id);
+      try {
+        await api('discard-draft', { draftId: id, draftVersion: row.updated, confirmed: true });
+        entries.splice(entries.indexOf(row), 1);
+        if (!entries.length) query.value = '';
+        confirm.close();
+        if (!state?.user) return;
+        updateDraftCount(entries.length);
+        draw();
+        toast('Draft discarded.');
+      } finally {
+        release();
+      }
+    };
+  };
+}
+async function ensureDraft() {
+  if (draft) return;
   draft = {
+    draftId: null,
     client: { name: '', phone: '', email: '', address: '' },
     office: '',
     items: [],
     currency,
     rate: fx?.rate,
-    pin,
-    days: 7,
-    imageDays: 7
+    days: ''
   };
 }
 function dirty() {
@@ -674,25 +816,38 @@ async function flush() {
   clearTimeout(draftTimer);
   if (!draft || !needSave) return writing;
   needSave = false;
-  const payload = JSON.parse(JSON.stringify({ ...draft, margins }));
+  const target = draft;
+  const payload = JSON.parse(JSON.stringify({ ...target, margins }));
   writing = writing
     .catch(() => {})
-    .then(() => api('draft', payload))
-    .then(() => {
-      if (state) state.draft = { updated: Date.now() };
+    .then(async () => {
+      if (target !== draft) return;
+      // Earlier queued writes may have created this draft or advanced its version.
+      const first = target.draftId === null;
+      const ref = await api('draft', { ...payload, draftId: target.draftId, draftVersion: target.draftVersion });
+      if (target !== draft) return;
+      Object.assign(target, ref);
+      if (first) {
+        updateDraftCount(state.draftCount + 1);
+        const release = await reserveDraft(ref.draftId);
+        if (target === draft) releaseDraft = release;
+        else release();
+      }
       if (!needSave && $('#save-status')) $('#save-status').textContent = 'Draft saved';
     })
     .catch((e) => {
-      needSave = true;
+      if (target === draft) {
+        needSave = true;
+        if ($('#save-status')) $('#save-status').textContent = 'Draft not saved';
+      }
       throw e;
     });
   return writing;
 }
-async function openEditor() {
-  if (state.draft && !draft) await ensureDraft();
-  if (!currency && !state.draft) return picker(false, openEditor);
+async function openEditor(returnStep = null) {
+  if (!currency) return picker(false, () => openEditor(returnStep));
   await ensureDraft();
-  go('quote');
+  go('quote', { returnStep });
 }
 async function addProduct(id) {
   const requested = items.find((p) => p.id === id);
@@ -719,14 +874,19 @@ function textField(label, key, value = '', extra = '') {
   return `<label>${label}<input required name="${key}" value="${esc(value)}" ${extra}></label>`;
 }
 function linkFields(record) {
-  return `<div class="fields three">${textField('Access PIN', 'pin', record.pin, 'inputmode="numeric" pattern="[0-9]{6}" maxlength="6"')}
- ${textField('Link validity (days)', 'days', record.days, 'type="number" min="1" max="365"')}
- ${textField('Image validity (days)', 'imageDays', record.imageDays, 'type="number" min="1" max="365"')}</div>
- <small>Choose 1–365 days. Link validity starts when you copy the message. Image validity starts when you first share or generate a PDF.</small>`;
+  return `<label class="link-validity"><span>Link validity
+    <small>1–365 days from the first share.</small></span>
+    <span class="day-field"><input aria-label="Link validity in days" name="days" type="number" min="1" max="365" step="1" inputmode="numeric" required placeholder="1–365" value="${esc(record.days)}"><span>days</span></span>
+  </label>`;
+}
+function expiryText(access) {
+  if (!access.expires) return `Valid for ${access.days} ${access.days === 1 ? 'day' : 'days'} from the first share.`;
+  const time = new Date(access.expires).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+  return (access.expires <= Date.now() ? 'Expired on ' : 'Expires on ') + time + '.';
 }
 function editor() {
   const d = draft;
-  main.innerHTML = `<div class="page-heading"><div><h1>${d.revise ? 'Revise' : 'New'} quotation</h1><p id="save-status">${needSave ? 'Saving draft…' : state.draft ? 'Draft saved' : 'Price quotation'}</p></div>${currencyButton()}</div>
+  main.innerHTML = `<div class="page-heading"><div><h1>${d.revise ? 'Revise' : 'New'} quotation</h1><p id="save-status">${needSave ? 'Saving draft…' : d.draftId ? 'Draft saved' : 'Price quotation'}</p></div>${currencyButton()}</div>
  <form id="editor">
  <section class="panel block"><h2>Client details</h2>
  <div class="fields">${textField('Client name', 'name', d.client.name)}${textField('Mobile number', 'phone', d.client.phone)}
@@ -755,15 +915,15 @@ function editor() {
      : empty('Add products to get started', 'Choose from the catalogue or enter a custom product.', 'package')
  }</div>
  </section>
- <section class="panel block"><h2>Sharing settings</h2>${linkFields(d)}</section>
+ <section class="panel block">${linkFields(d)}</section>
  <div class="row end actions">${backButton(trail.at(-1)?.label || 'dashboard')}<button class="primary" type="submit">${icon('check')}Save quotation</button></div></form>`;
   const form = $('#editor');
   form.oninput = (e) => {
     const el = e.target,
       k = el.name;
     if (k in d.client && Object.hasOwn(d.client, k)) d.client[k] = el.value;
-    else if (['pin', 'office'].includes(k)) d[k] = el.value;
-    else if (['days', 'imageDays'].includes(k)) d[k] = Number(el.value);
+    else if (k === 'office') d.office = el.value;
+    else if (k === 'days') d.days = el.value === '' ? '' : Number(el.value);
     else if (el.closest('[data-line]')) {
       const p = d.items[el.closest('[data-line]').dataset.line];
       if (el.hasAttribute('data-custom')) p.name = el.value;
@@ -789,14 +949,9 @@ function editor() {
       if (!confirmations || !state?.user) return;
       saving = true;
       const q = await api('save', { ...d, confirmations });
-      draft = null;
-      currency = '';
-      margins = {};
-      fx = null;
-      items = [];
+      resetDraft();
       search = '';
       category = '';
-      previousLookup = '';
       state = await api('session');
       go('history', { reset: true });
       detail(q);
@@ -948,56 +1103,142 @@ function photos(i) {
   };
   draw().catch(report);
 }
+function pinPanel(q, inList = false) {
+  const label = inList ? `${esc(q.number)} · Rev ${q.revision}` : 'Access PIN';
+  return `<section class="pin-panel" data-pin-id="${q.id}" aria-label="${label}">
+    <div class="pin-label"><b>${label}</b>${inList ? `<small>${stamp(q.created)}${q.current ? '' : ' · Archived'}</small>` : ''}
+      <small class="pin-note" hidden></small>
+    </div>
+    <div class="pin-controls">
+      <output aria-label="Quotation PIN" aria-live="polite">••••••</output>
+      ${btn('Show PIN', 'show-pin', 'eye', 'outline', 'aria-expanded="false"')}
+      ${ib('Copy PIN', 'copy-pin', 'copy', 'hidden')}
+    </div>
+  </section>`;
+}
+async function togglePin(b) {
+  const panel = b.closest('[data-pin-id]');
+  const reveal = b.getAttribute('aria-expanded') !== 'true';
+  const info = reveal ? await api('quotation-pin', { id: Number(panel.dataset.pinId) }) : null;
+  if (!panel.isConnected || !panel.closest('dialog[open]')) return;
+  const note = panel.querySelector('.pin-note');
+  note.textContent =
+    info?.status === 'expired' ? 'Link expired' : info?.status === 'archived' ? 'Archived revision. The quotation link is inactive.' : '';
+  note.hidden = !note.textContent;
+  panel.querySelector('output').textContent = info?.pin ?? '••••••';
+  panel.querySelector('[data-act=copy-pin]').hidden = !reveal;
+  b.setAttribute('aria-expanded', String(reveal));
+  b.innerHTML = reveal ? icon('eye-off') + 'Hide PIN' : icon('eye') + 'Show PIN';
+}
+async function pinList() {
+  const rows = await api('quotation-pins');
+  const d = dialog(
+    'Quotation PINs',
+    `
+    <p class="pin-intro">Find a saved quotation from any team member by its number.</p>
+    ${fieldSearch('pin-search', 'Search by quotation number')}
+    <div class="pin-list"></div>`,
+    true
+  );
+  const input = d.querySelector('#pin-search'),
+    list = d.querySelector('.pin-list');
+  const draw = () => {
+    const term = input.value.trim().toLowerCase();
+    const matches = rows.filter((q) => q.number.toLowerCase().includes(term));
+    list.innerHTML =
+      matches.map((q) => pinPanel(q, true)).join('') ||
+      (rows.length
+        ? empty('No matching quotations', 'Check the quotation number.')
+        : empty('No saved quotations yet', 'PINs will appear here once a quotation is saved.', 'key'));
+  };
+  input.oninput = draw;
+  draw();
+}
 function detail(q) {
   const { fx, items, office, author, client } = q.data;
   const active = q.current && q.access;
   const owned = active && q.staff === state.user.id;
+  const expired = active && q.access.expires && q.access.expires <= Date.now();
   const d = dialog(
     q.number + ' · Rev ' + q.revision,
     `<div class="summary"><div><h2>${esc(client.name)}</h2><p>${esc(client.address)}<br>${esc(client.phone)} · ${esc(client.email)}</p></div>
  <div><b>${esc(author)}</b><p>${stamp(q.created)} · ${esc(office.label)}<br>1 INR = ${esc(fx.rate)} ${fx.code} · ${fx.source}</p></div></div>
+ ${pinPanel(q)}
  ${items.map((p) => `<div class="review">${p.image ? '<img class="thumb" src="/api/image?id=' + esc(p.image) + '&small" alt="Product">' : ''}<div><b>${esc(p.name)}</b><small>${p.margin ? p.margin + '% margin' : 'Manual price'}${p.original ? ' · Original ' + money(p.original, 'INR') : ''}</small></div><b>${money(p.amount, fx.code)}</b></div>`).join('')}
  ${
    active
-     ? `<p class="hint">${q.access.expires ? 'Link expires ' + new Date(q.access.expires).toLocaleString() : 'Share link valid for ' + q.access.days + ' days after first copy.'} ${q.access.imageExpires ? 'Image access until ' + new Date(q.access.imageExpires).toLocaleString() : ''}</p>
- <div class="row actions">${owned && !draft && !state.draft ? btn('Revise', 'revise', 'edit-3', 'outline') : ''}${owned ? btn('Renew access', 'renew', 'rotate-cw', 'outline') : ''}
- ${btn('Download PDF', 'pdf', 'download', 'outline')}${btn('Copy share message', 'copy', 'copy', 'primary')}</div>
- <small>Local preview links work on this computer only.</small>`
+     ? `<div class="row"><small class="link-expiry">${esc(expiryText(q.access))}</small>
+ ${owned && !expired ? btn('Edit validity', 'validity', 'edit-3', 'link') : ''}</div>
+ <div class="row actions">${owned && !draft ? btn('Revise', 'revise', 'edit-3', 'outline') : ''}${owned ? btn('Renew access', 'renew', 'rotate-cw', 'outline') : ''}
+ ${expired ? '' : btn('Share', 'share', 'share-2', 'primary')}</div>
+ <small>Local links work on this computer only.</small>`
      : '<p>Archived revision · This quotation has been superseded.</p>'
  }`,
     true
   );
   d.quote = q;
 }
-function renewAccess(q, old) {
+function linkSettings(q, old, renew) {
   const d = dialog(
-    'Renew access',
-    `<form><p>This will replace the existing access link.</p>${linkFields(q.access)}<div class="row end"><button class="primary">Create new link</button></div></form>`
+    renew ? 'Renew access' : 'Edit validity',
+    `<form><p>${renew ? 'This will replace the current link and PIN.' : 'The link and PIN will stay the same.'}</p>
+      ${linkFields(renew ? { days: '' } : q.access)}
+      <small class="hint expiry-preview" aria-live="polite"></small>
+      <div class="row end"><button class="primary">${renew ? 'Create new link' : 'Save changes'}</button></div></form>`
   );
-  d.querySelector('form').onsubmit = async (e) => {
+  const form = d.querySelector('form');
+  const submit = form.querySelector('button');
+  const input = form.elements.days;
+  if (!renew) {
+    input.oninput = () => {
+      const days = input.valueAsNumber;
+      const expires = q.access.expires && q.access.expires + (days - q.access.days) * 86400000;
+      const past = expires && expires <= Date.now();
+      submit.disabled = !input.validity.valid || days === q.access.days || !!past;
+      form.querySelector('.expiry-preview').textContent =
+        !input.validity.valid || !expires
+          ? ''
+          : past
+            ? 'Choose a longer period. This date has already passed.'
+            : expiryText({ days, expires });
+    };
+    input.oninput();
+  }
+  form.onsubmit = async (e) => {
     e.preventDefault();
-    const f = e.target;
+    if (submit.disabled) return;
+    submit.disabled = true;
+    input.disabled = true;
     try {
-      const next = await api('renew', { id: q.id, pin: f.pin.value, days: Number(f.days.value), imageDays: Number(f.imageDays.value) });
+      const next = await api(renew ? 'renew' : 'validity', {
+        id: q.id,
+        days: input.valueAsNumber,
+        created: q.access.created,
+        previousDays: q.access.days
+      });
+      if (!d.open) return;
       old.close();
       d.close();
       detail(next);
+      toast(renew ? 'New link and PIN created.' : 'Link validity updated.');
     } catch (err) {
       report(err);
+    } finally {
+      input.disabled = false;
+      submit.disabled = false;
     }
   };
 }
 async function revise(q) {
-  if (draft || state.draft) return toast('Finish your current draft before revising another quotation.');
+  if (draft) return toast('Close your current draft before revising another quotation.');
   const data = q.data;
   draft = {
+    draftId: null,
     revise: q.id,
     client: data.client,
     office: data.office.id,
     items: data.items.map(({ original, ...l }) => l),
-    pin: q.access.pin,
-    days: q.access.days,
-    imageDays: q.access.imageDays,
+    days: '',
     currency: data.fx.code
   };
   margins = Object.fromEntries(draft.items.filter((i) => i.margin).map((i) => [i.id, i.margin]));
@@ -1044,6 +1285,33 @@ async function act(b) {
   const i = Number(b.closest('[data-line]')?.dataset.line);
   if (!['close', 'profile'].includes(a) && pendingMargins) await syncMargins();
   switch (a) {
+    case 'pin-list':
+      return pinList();
+    case 'show-pin':
+      return togglePin(b);
+    case 'copy-pin': {
+      const pin = b.closest('[data-pin-id]').querySelector('output').textContent;
+      if (!/^\d{6}$/.test(pin)) return;
+      try {
+        await navigator.clipboard.writeText(pin);
+        toast('PIN copied.');
+      } catch {
+        toast('Select the six digits and copy the PIN manually.');
+      }
+      return;
+    }
+    case 'drafts':
+      return openDrafts();
+    case 'new-quote':
+      await closeDraft();
+      resetDraft();
+      return openEditor(d?.returnStep?.());
+    case 'resume-draft':
+      return d.resume(b.closest('[data-draft]').dataset.draft);
+    case 'discard-draft':
+      return d.discard(b.closest('[data-draft]').dataset.draft);
+    case 'confirm-discard':
+      return d.accept();
     case 'back':
       if (d) return d.previous();
       if (needSave) await flush();
@@ -1079,6 +1347,12 @@ async function act(b) {
       return signOut();
     case 'home':
     case 'history':
+      if (saving) return;
+      if (draft) {
+        await closeDraft();
+        return go(a, { reset: true });
+      }
+      return go(a);
     case 'rates':
       go(a);
       break;
@@ -1139,33 +1413,29 @@ async function act(b) {
     case 'detail':
       detail(await api('quote?id=' + b.dataset.id));
       break;
+    case 'validity':
     case 'renew':
-      renewAccess(q, d);
+      linkSettings(q, d, a === 'renew');
       break;
     case 'revise':
       await revise(q);
       break;
-    case 'copy': {
-      const { message } = await api('share', { id: q.id });
+    case 'share': {
+      const { url, expires } = await api('share', { id: q.id });
+      q.access.expires = expires;
+      d.querySelector('.link-expiry').textContent = expiryText(q.access);
       try {
-        await navigator.clipboard.writeText(message);
-        toast('Message copied. Paste it wherever you want to share it.');
+        await navigator.clipboard.writeText(url);
+        toast('Link copied. Send the PIN separately.');
       } catch {
-        const p = dialog('Copy share message', '<textarea readonly rows="6"></textarea>');
+        const p = dialog(
+          'Copy link',
+          '<p>Copy this link and send the PIN separately.</p><textarea aria-label="Quotation link" readonly rows="3"></textarea>'
+        );
         const input = p.querySelector('textarea');
-        input.value = message;
+        input.value = url;
         input.select();
       }
-      break;
-    }
-    case 'pdf': {
-      const r = await fetch('/api/pdf?id=' + q.id);
-      if (!r.ok) throw Error((await r.json()).error);
-      const a = document.createElement('a');
-      a.download = q.number.replaceAll('/', '-') + '-r' + q.revision + '.pdf';
-      a.href = URL.createObjectURL(await r.blob());
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 30000);
       break;
     }
   }
@@ -1193,8 +1463,12 @@ document.addEventListener('keydown', (e) => {
     $('.user').setAttribute('aria-expanded', 'false');
   }
 });
+function saveBeforeLeaving() {
+  if (draft && needSave) flush().catch(report);
+}
+window.addEventListener('pagehide', saveBeforeLeaving);
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && draft && needSave) flush().catch(report);
+  if (document.hidden) saveBeforeLeaving();
   if (!document.hidden && state?.user) activity();
   if (!document.hidden && state?.user && !document.querySelector('dialog[open]')) refreshShared().catch(report);
 });
