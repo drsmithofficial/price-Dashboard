@@ -107,3 +107,8 @@ src/assets/images/.DS_Store
 src/assets/images/landing/.DS_Store
 src/assets/.DS_Store
 .DS_Store
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+portal.key
+staged-stock.json

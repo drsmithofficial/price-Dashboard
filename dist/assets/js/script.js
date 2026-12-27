@@ -1,17 +1,3 @@
-/**
-=========================================================================
-=========================================================================
-Template Name: Gradient Able - Admin Template
-Author: CodedThemes
-Support: https://codedthemes.support-hub.io/
-File: script.js
-Description:  this file will contains behavior, properties, 
-              functionality and interactions of a small module of ui element 
-              which used to build a theme layout.
-=========================================================================
-=========================================================================
-*/
-
 'use strict';
 var flg = '0';
 document.addEventListener('DOMContentLoaded', function () {
@@ -410,16 +396,6 @@ likeInputs.forEach(function (likeInput) {
     }
   });
 });
-
-// authentication logo
-// Select all elements with the class 'img-brand' inside '.auth-main.v2'
-var tc = document.querySelectorAll('.auth-main.v2 .img-brand');
-
-// Loop through each selected element
-for (var t = 0; t < tc.length; t++) {
-  // Change the 'src' attribute to the new logo path
-  tc[t].setAttribute('src', '../assets/images/logo-white.svg');
-}
 
 // =======================================================
 // =======================================================

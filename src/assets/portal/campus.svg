@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 510" fill="none">
+<defs>
+ <linearGradient id="glass" x2=".9" y2="1"><stop stop-color="#0f57ab"/><stop offset="1" stop-color="#60daef"/></linearGradient>
+ <linearGradient id="wall" x2=".3" y2="1"><stop stop-color="white"/><stop offset="1" stop-color="#aad9ff"/></linearGradient>
+ <linearGradient id="tree" x2="1" y2="1"><stop stop-color="#6bf7dd"/><stop offset="1" stop-color="#00879f"/></linearGradient>
+ <linearGradient id="road" x2="1" y2="1"><stop stop-color="#226acf"/><stop offset="1" stop-color="#5fc5ff"/></linearGradient>
+ <pattern id="grid" width="92" height="38" patternUnits="userSpaceOnUse"><path d="M0 19 46 0 92 19 46 38Z" stroke="#83cfff" stroke-opacity=".22"/></pattern>
+ <pattern id="windows" width="32" height="36" patternUnits="userSpaceOnUse">
+ <path fill="#edfaff" d="M0 0H32V36H0z"/><path fill="url(#glass)" d="M3 4H31V30H3z"/><path d="M17 4V30M3 9H31" stroke="#b6ebff" stroke-width="1"/>
+ <path d="M4 4H31L4 16" fill="#215bb0" fill-opacity=".5"/>
+ </pattern>
+ <g id="pine">
+ <ellipse cx="-7" cy="2" fill="#235dc6" rx="19" ry="6" opacity=".42"/><path stroke="#194681" stroke-width="3.5" d="M0 0V-24"/><path d="M0-62 C-10-62-16-29-13-21 Q-10-7 0-7Q16-7 14-28Q11-62 0-62" fill="url(#tree)"/><path d="M-1-62 Q-11-24 2-7 Q-16-8-14-28T-1-62" fill="#51e3bc"/></g>
+ <g id="cross" fill="#ff7622"><path d="M-8-25H8V-8H25V8H8V25H-8V8H-25V-8H-8Z"/></g>
+ <g id="vent"><path fill="#8cb9e9" d="M0 0 32 12V34L0 22Z"/><path fill="#598ad3" d="M32 12 60 1V23L32 34Z"/><path fill="#efffff" d="M0 0 28-11 60 1 32 12Z"/><ellipse cx="31" cy="1" rx="16" ry="5" fill="#427eb6"/><path d="M4 7 27 16M4 12 27 21M4 17 27 26" stroke="#e1efff" stroke-width="2"/></g>
+</defs>
+<path fill="url(#grid)" d="M0 220H820V510H0Z"/>
+<g stroke="#7bdfff" opacity=".45"><path d="M0 316 176 243 330 307 723 144 820 185M120 505 314 424M547 503 820 390M0 395 234 492"/><circle cx="412" cy="261" r="234" stroke-dasharray="3 12"/><circle cx="412" cy="261" r="203" opacity=".3"/></g>
+<g fill="#8adfff"><circle cx="176" cy="243" r="4"/><circle cx="723" cy="144" r="4"/><circle cx="667" cy="453" r="4"/></g>
+<path d="M43 313 402 177 768 317V333L411 481 43 329Z" fill="#1555ab"/>
+<path d="M43 313 402 164 768 317 411 466Z" fill="url(#road)" stroke="#a8eaff" stroke-width="1.4"/>
+<path d="M64 313 403 174 745 317 411 456Z" stroke="#d7f7ff" stroke-width="1.4" stroke-dasharray="16 8"/>
+<path d="M103 303 402 181 699 304V315L410 435 103 314Z" fill="#ade4ff"/>
+<path fill="#e9f7ff" d="M103 303 402 181 699 304 410 424Z"/>
+<path fill="#62cbd0" d="M136 303 237 263 345 306 242 348ZM520 351 637 296 674 306 555 362Z"/>
+<use href="#pine" x="670" y="291"/><use href="#pine" x="647" y="301"/><use href="#pine" x="148" y="298"/>
+<!-- Rear ward -->
+<path fill="#83beea" d="M176 174 315 229V352L176 296Z"/>
+<path fill="url(#windows)" transform="matrix(1 .4 0 1 180 183)" d="M0 0H135V108H0Z"/>
+<path fill="white" d="M171 174 278 131 418 187 315 232Z"/><path fill="#c0dff6" d="M188 174 279 138 400 186 314 224Z"/>
+<use href="#vent" x="247" y="154"/>
+<!-- Tower -->
+<path fill="#8dbdea" d="M300 77 440 133V361L300 305Z"/>
+<path fill="url(#wall)" d="M440 133 559 85V309L440 361Z"/>
+<path fill="url(#windows)" transform="matrix(1 .4 0 1 305 82)" d="M0 0H128V216H0Z"/>
+<path fill="url(#glass)" transform="matrix(1 -.4 0 1 448 139)" d="M0 0H103V206H0Z"/>
+<path stroke="#e9fbff" stroke-width="5" d="M448 174 551 133M448 210 551 169M448 246 551 205M448 282 551 241M448 318 551 277"/>
+<path stroke="#d1ecff" stroke-width="3" d="M473 129V329M499 119V317M525 108V305"/>
+<path fill="#d2e7fc" d="M294 68 441 127 565 78V91L441 142 294 83Z"/><path fill="white" d="M294 68 419 19 565 78 441 128Z"/>
+<path fill="#bfdff9" d="M311 68 419 26 549 78 441 120Z"/><use href="#vent" x="366" y="56"/><use href="#vent" x="405" y="71"/>
+<path d="M448 129 512 103V335L448 362Z" fill="#f1faff"/><use href="#cross" transform="matrix(1 -.4 0 1 480 157)"/>
+<path fill="#2768bc" d="M465 205 495 193V340L465 352Z"/><path stroke="#7cddff" stroke-width="4" d="M474 201V345M485 197V343"/>
+<!-- Front ward and glass entrance -->
+<path fill="#a5d0f1" d="M278 219 419 275V395L278 337Z"/>
+<path fill="url(#wall)" d="M419 275 632 188V307L419 395Z"/>
+<path fill="url(#windows)" transform="matrix(1 .405 0 1 283 225)" d="M0 0H129V108H0Z"/>
+<path fill="url(#windows)" transform="matrix(1 -.405 0 1 425 279)" d="M0 0H200V72H0Z"/>
+<path fill="#83bceb" d="M273 205 417 264 637 175V191L417 280 273 221Z"/>
+<path fill="white" d="M273 205 376 163 445 190 559 145 637 175 417 264Z"/>
+<path fill="#c9e2fa" d="M291 205 376 170 445 198 559 152 620 175 417 257Z"/>
+<use href="#vent" x="355" y="194"/>
+<path d="M461 340 606 281V314L461 374Z" fill="#1857a3"/><path stroke="#91eaff" stroke-width="3" d="M480 336V369M500 326V359M520 319V351M540 308V342M560 301V334M580 291V324"/>
+<path d="M493 354 557 328 569 333 504 360Z" fill="#75a8db"/>
+<path d="M500 345V380M628 292V328" stroke="#4884bc" stroke-width="6"/>
+<path d="M455 332 596 274 640 291 499 349Z" fill="#ffa552"/><path d="M455 332 499 349 640 291V301L499 359 455 342Z" fill="#ff6d26"/>
+<use href="#pine" x="161" y="316"/><use href="#pine" x="211" y="332"/><use href="#pine" x="245" y="346"/>
+<use href="#pine" x="340" y="383"/><use href="#pine" x="374" y="399"/><use href="#pine" x="449" y="393"/>
+<!-- Ambulance -->
+<g transform="translate(584 358)"><ellipse cx="28" cy="15" rx="60" ry="11" transform="rotate(-18)" fill="#155397" opacity=".5"/>
+<path fill="#fff" d="M-20-2-11-19 3-24 3-35 53-55 83-43V-9L10 22-20 10Z"/><path fill="#b3d9f7" d="M-20-2-11-19 18-7 10 10V22L-20 10ZM3-35 33-23V-9L3-21Z"/>
+<path fill="#2060a2" d="M-18-3-10-16 14-6 8 6ZM14 6 21-6 31-10V-1Z"/>
+<path d="M10 13 83-17" stroke="#ff7622" stroke-width="4"/>
+<use href="#cross" transform="matrix(.31 -.12 0 .31 57 -25)"/><path stroke="#ff7622" stroke-width="5" d="M9-37 27-30"/>
+<g fill="#18356d" stroke="#80bbe6" stroke-width="2"><ellipse cx="22" cy="16" rx="6" ry="8"/><ellipse cx="69" cy="-4" rx="6" ry="8"/></g></g>
+<path d="M42 144H100L111 130 124 156 142 100 160 176 174 144H248M615 93H654L669 120 683 53 700 110 714 93H791" stroke="#71e8ee" stroke-width="2" opacity=".6" stroke-linecap="round" stroke-linejoin="round"/>
+<g fill="#aefbfa"><circle cx="42" cy="144" r="4"/><circle cx="791" cy="93" r="4"/></g>
+</svg>

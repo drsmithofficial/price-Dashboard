@@ -15,7 +15,7 @@ var fileinclude = require('gulp-file-include');
 var browsersync = require('browser-sync');
 
 // =======================================================
-// -----------   Gradient Able Theme Configuration  -----------
+// Dashboard layout settings
 // =======================================================
 
 const caption_show = 'true'; // [ false , true ]
@@ -25,7 +25,6 @@ const header_theme = 'header-1'; // [ preset-1 to preset-12 ]
 const dark_layout = 'false'; // [ false , true , default ]
 const rtl_layout = 'false'; // [ false , true ]
 const box_container = 'false'; // [ false , true ]
-const version = 'v5.2.0';
 
 // =======================================================
 
@@ -50,6 +49,7 @@ gulp.task('build', function () {
       'node_modules/@popperjs/core/dist/umd/popper.min.js',
       'node_modules/simplebar/dist/simplebar.min.js',
       'node_modules/feather-icons/dist/feather.min.js',
+      'node_modules/clipboard/dist/clipboard.min.js',
       'node_modules/apexcharts/dist/apexcharts.min.js',
       'node_modules/jsvectormap/dist/jsvectormap.min.js',
       'node_modules/jsvectormap/dist/maps/world.js',
@@ -96,7 +96,6 @@ const layout = {
   pc_dark_layout: dark_layout,
   pc_rtl_layout: rtl_layout,
   pc_box_container: box_container,
-  pc_theme_version: version,
   bodySetup:
     'data-pc-header="' +
     header_theme +

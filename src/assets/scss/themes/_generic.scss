@@ -148,35 +148,6 @@ $i: 1;
   }
 }
 /*====== brand color css ends ======*/
-/*====== text-color, background color css starts ======*/
-$social-colors: (
-  'facebook': #4267b2,
-  'twitter': #42c0fb,
-  'dribbble': #ec4a89,
-  'pinterest': #bf2131,
-  'youtube': #e0291d,
-  'googleplus': #c73e2e,
-  'instagram': #aa7c62,
-  'viber': #7b519d,
-  'behance': #0057ff,
-  'dropbox': #3380ff,
-  'linkedin': #0077b5,
-  'amazon': #000000
-);
-@each $color, $value in $social-colors {
-  .bg-light-#{$color} {
-    background: shift-color($value, $soft-bg-level);
-    color: $value;
-  }
-  .bg-#{$color} {
-    background: $value;
-  }
-
-  .text-#{$color} {
-    color: $value;
-  }
-}
-/*====== text-color css ends ======*/
 
 .font-hairline {
   font-weight: 100 !important;

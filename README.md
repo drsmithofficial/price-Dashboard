@@ -1,1 +1,42 @@
-# price-Dashboard
+# SWM Rates Portal
+
+## Local use on this PC
+
+Double-click **Start SWM Portal.cmd** to start the local service and open the dashboard. If it is already running, open [SWM Rates Portal](http://127.0.0.1:4317/dist/dashboard/index.html) or the root `index.html`. A browser cannot start the database process from an HTML file. For a foreground session use `npm start` and stop it with Ctrl+C.
+
+Use the assigned user ID in the email field. The signed-in account menu contains sign-out, exchange rate overrides and the administrator inbox. Password and access requests stay in the local database. The inbox does not send email or change credentials.
+
+## Looking up and correcting prices
+
+Choose **Upload PI or Excel** from the dashboard, Product rates or the quotation editor. Upload a text-based PI PDF, XLSX, XLS or CSV file up to 15 MB. Scanned PDFs need a searchable text layer. The portal matches items to the local catalogue and calculates unit selling prices in the selected currency. Amounts printed in uploaded files never set rates. Review any suggested variants before adding items.
+
+Use the white **Back to…** button to return to the previous page or dialog. From a quotation, **Back to upload results** lets you correct the selection and update the same draft. File review stays available during that navigation and ends when the page reloads. The quotation draft is saved separately.
+
+For missing rates, choose **Add price** or enter a final selling price in a quotation. Review the item, currency and amount, then tick the declaration and confirm. The first confirmed price is recorded with the account, time and exchange rate. All staff use it for future quotations without an additional margin. Draft entries alone never publish prices.
+
+## Storage and migration
+
+The local store is in `%LOCALAPPDATA%\SWM Rates Portal`. Never place it inside `src`, `dist` or a public web directory. The SQLite file contains account verifiers, products, rates, offices, drafts, quotation revisions, access records and the photo library. The separate `portal.key` is needed to read encrypted PINs, gallery references and drafts.
+
+Stop the service before copying the entire data directory, including the key and any SQLite sidecar files, into a protected backup. Keep the application source and lockfile with the migration plan. Set `SWM_DATA` before running setup or starting the service to select another private directory. A fresh directory starts empty. Use this installed directory for the real presentation. Never put passwords, gallery URLs or stock costs in frontend JavaScript.
+
+The app binds only to 127.0.0.1. Share URLs and PDF image links currently refer to this computer. For hosting, configure the public HTTPS origin, proxy and cookies, migrate the private database and key, and regenerate local links. Rotate local credentials before making the service available to other machines.
+
+## Private maintenance
+
+Run commands from the project directory in PowerShell. User setup creates or updates one account, prompts privately for the password and signs that account out. Use the same command to reset a password. Keep shell access restricted to the owner.
+
+```powershell
+node server/setup.mjs user danjalimahajan "Danjali Mahajan" CEO owner
+node server/setup.mjs offices
+node server/setup.mjs fx
+node server/setup.mjs gallery
+```
+
+Supported roles are `owner`, `admin` and `employee`. Gallery setup prompts for the selection URL. Names and still-image references are indexed locally. The first view of a remote photo needs a valid gallery and network access. The server stores a local image and thumbnail on first access. Uploaded images are local immediately. Select photos by name and confirm the correct variant before attaching. The portal never guesses from image codes.
+
+Stock maintenance is intentionally command-line only. Use `node server/setup.mjs stock "C:\private\stock.json"` with a private JSON array. Each object has `code`, `name`, `sheet`, `row`, optional `group` and `cost` in INR as a positive number or null. Use the seven category sheets. Import updates by stock code and keeps previous quotation snapshots. Empty costs require a final manual selling price. The portal adds a percentage to priced items and records the rate and currency on save. The daily currency feed falls back to the last saved rate. Manual overrides are available under the account menu.
+
+## Development
+
+Use Node.js 26 and Chrome or Edge, or set `SWM_BROWSER` to a Chromium executable. Run `npm ci` for a new installation, `npm run build` after editing source assets, and `npm test` for the isolated tests. The browser checks run on a private temporary database and exercise login, pricing, draft recovery, client history, photo uploads, PDF output, PIN access and mobile widths. The portal serves a restricted set of dashboard assets. Static site publishing cannot run the SQLite service.

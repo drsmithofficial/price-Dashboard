@@ -1,276 +1,152 @@
 <!doctype html>
 <html lang="en">
-  <!-- [Head] start -->
-
   <head>
-    @@include('../layouts/head-page-meta.html', {'title': 'Home'})
-    <!-- map-vector css -->
-    <link rel="stylesheet" href="../assets/css/plugins/jsvectormap.min.css" />
-    @@include('../layouts/head-css.html')
+    <meta charset="utf-8" />
+    <title>SWM Rates Portal</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0e2854" />
+    <link rel="icon" href="../assets/portal/mark.svg" />
+    <script defer src="../assets/portal/entry.js"></script>
+    <link
+      rel="preload"
+      as="image"
+      href="../assets/portal/welcome.png"
+      fetchpriority="high"
+      media="(min-width: 601px), (min-height: 681px)"
+    />
+    <link id="portal-styles" rel="stylesheet" href="../assets/portal/style.css" />
+    <link rel="stylesheet" href="../assets/portal/login.css" />
+    <link rel="stylesheet" href="../assets/portal/import-rates.css?v=3" />
+    <script defer src="../assets/portal/app.js?v=6"></script>
   </head>
-  <!-- [Head] end -->
-  <!-- [Body] Start -->
-
-  <body @@bodySetup>
-    @@include('../layouts/layout-vertical.html')
-
-    <!-- [ Main Content ] start -->
-    <div class="pc-container">
-      <div class="pc-content">
-        <!-- [ Main Content ] start -->
-        <div class="row">
-          <div class="col-md-6 col-xl-3">
-            <div class="card bg-grd-primary order-card">
-              <div class="card-body">
-                <h6 class="text-white">Orders Received</h6>
-                <h2 class="text-end text-white"><i class="feather icon-shopping-cart float-start"></i><span>486</span> </h2>
-                <p class="m-b-0">Completed Orders<span class="float-end">351</span></p>
-              </div>
-            </div>
-          </div>
-          <div class="col-md-6 col-xl-3">
-            <div class="card bg-grd-success order-card">
-              <div class="card-body">
-                <h6 class="text-white">Total Sales</h6>
-                <h2 class="text-end text-white"><i class="feather icon-tag float-start"></i><span>1641</span> </h2>
-                <p class="m-b-0">This Month<span class="float-end">213</span></p>
-              </div>
-            </div>
-          </div>
-          <div class="col-md-6 col-xl-3">
-            <div class="card bg-grd-warning order-card">
-              <div class="card-body">
-                <h6 class="text-white">Revenue</h6>
-                <h2 class="text-end text-white"><i class="feather icon-repeat float-start"></i><span>$42,562</span></h2>
-                <p class="m-b-0">This Month<span class="float-end">$5,032</span></p>
-              </div>
-            </div>
-          </div>
-
-          <div class="col-md-6 col-xl-3">
-            <div class="card bg-grd-danger order-card">
-              <div class="card-body">
-                <h6 class="text-white">Total Profit</h6>
-                <h2 class="text-end text-white"><i class="feather icon-award float-start"></i><span>$9,562</span></h2>
-                <p class="m-b-0">This Month<span class="float-end">$542</span></p>
-              </div>
-            </div>
-          </div>
-          <div class="col-md-6 col-xl-7">
-            <div class="card">
-              <div class="card-header">
-                <h5>New Order From United States</h5>
-              </div>
-              <div class="card-body">
-                <div id="world-map-markers" class="set-map" style="height: 365px"></div>
-              </div>
-            </div>
-          </div>
-          <div class="col-md-6 col-xl-5">
-            <div class="card">
-              <div class="card-header d-flex align-items-center justify-content-between py-3">
-                <h5>New Order From United States</h5>
-                <div class="dropdown">
-                  <a
-                    class="avtar avtar-xs btn-link-secondary dropdown-toggle arrow-none"
-                    href="#"
-                    data-bs-toggle="dropdown"
-                    aria-haspopup="true"
-                    aria-expanded="false"
-                    ><i class="material-icons-two-tone f-18">more_vert</i></a
-                  >
-                  <div class="dropdown-menu dropdown-menu-end">
-                    <a class="dropdown-item" href="#">View</a>
-                    <a class="dropdown-item" href="#">Edit</a>
-                  </div>
-                </div>
-              </div>
-              <div class="card-body">
-                <div class="media align-items-center">
-                  <div class="avtar avtar-s bg-light-primary flex-shrink-0">
-                    <i class="ph ph-money f-20"></i>
-                  </div>
-                  <div class="media-body ms-3">
-                    <p class="mb-0 text-muted">Total Earnings</p>
-                    <h5 class="mb-0">$249.95</h5>
-                  </div>
-                </div>
-                <div id="earnings-users-chart"></div>
-              </div>
-            </div>
-            <div class="card">
-              <div class="card-body">
-                <div class="row">
-                  <div class="col-6">
-                    <div class="media align-items-center">
-                      <div class="avtar avtar-s bg-grd-primary flex-shrink-0">
-                        <i class="ph ph-money f-20 text-white"></i>
-                      </div>
-                      <div class="media-body ms-2">
-                        <p class="mb-0 text-muted">Total Profit</p>
-                        <h6 class="mb-0">$1,783</h6>
-                      </div>
-                    </div>
-                  </div>
-                  <div class="col-6">
-                    <div class="media align-items-center">
-                      <div class="avtar avtar-s bg-grd-success flex-shrink-0">
-                        <i class="ph ph-shopping-cart text-white f-20"></i>
-                      </div>
-                      <div class="media-body ms-2">
-                        <p class="mb-0 text-muted">Product Sold</p>
-                        <h6 class="mb-0">15,830</h6>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div class="col-md-4 col-sm-6">
-            <div class="card statistics-card-1">
-              <div class="card-body">
-                <img src="../assets/images/widget/img-status-4.svg" alt="img" class="img-fluid img-bg" />
-                <div class="d-flex align-items-center justify-content-between mb-3 drp-div">
-                  <h6 class="mb-0">Daily Sales</h6>
-                </div>
-                <div class="d-flex align-items-center mt-3">
-                  <h3 class="f-w-300 d-flex align-items-center m-b-0">$249.95</h3>
-                  <span class="badge bg-light-success ms-2">36%</span>
-                </div>
-                <p class="text-muted mb-2 text-sm mt-3">You made an extra 35,000 this daily</p>
-                <div class="progress" style="height: 7px">
-                  <div
-                    class="progress-bar bg-brand-color-1"
-                    role="progressbar"
-                    style="width: 75%"
-                    aria-valuenow="75"
-                    aria-valuemin="0"
-                    aria-valuemax="100"
-                  ></div>
-                </div>
-              </div>
-            </div>
-          </div>
-          <div class="col-md-4 col-sm-6">
-            <div class="card statistics-card-1">
-              <div class="card-body">
-                <img src="../assets/images/widget/img-status-5.svg" alt="img" class="img-fluid img-bg" />
-                <div class="d-flex align-items-center justify-content-between mb-3 drp-div">
-                  <h6 class="mb-0">Monthly Sales</h6>
-                </div>
-                <div class="d-flex align-items-center mt-3">
-                  <h3 class="f-w-300 d-flex align-items-center m-b-0">$249.95</h3>
-                  <span class="badge bg-light-primary ms-2">20%</span>
-                </div>
-                <p class="text-muted mb-2 text-sm mt-3">You made an extra 35,000 this Monthly</p>
-                <div class="progress" style="height: 7px">
-                  <div
-                    class="progress-bar bg-brand-color-3"
-                    role="progressbar"
-                    style="width: 75%"
-                    aria-valuenow="75"
-                    aria-valuemin="0"
-                    aria-valuemax="100"
-                  ></div>
-                </div>
-              </div>
-            </div>
-          </div>
-          <div class="col-md-4 col-sm-12">
-            <div class="card statistics-card-1 bg-brand-color-1">
-              <div class="card-body">
-                <img src="../assets/images/widget/img-status-6.svg" alt="img" class="img-fluid img-bg" />
-                <div class="d-flex align-items-center justify-content-between mb-3 drp-div">
-                  <h6 class="mb-0 text-white">Yearly Sales</h6>
-                </div>
-                <div class="d-flex align-items-center mt-3">
-                  <h3 class="text-white f-w-300 d-flex align-items-center m-b-0">$249.95</h3>
-                </div>
-                <p class="text-white text-opacity-75 mb-2 text-sm mt-3">You made an extra 35,000 this Daily</p>
-                <div class="progress" style="height: 7px">
-                  <div
-                    class="progress-bar bg-brand-color-3"
-                    role="progressbar"
-                    style="width: 75%"
-                    aria-valuenow="75"
-                    aria-valuemin="0"
-                    aria-valuemax="100"
-                  ></div>
-                </div>
-              </div>
-            </div>
-          </div>
-          <!-- Recent Orders start -->
-          <div class="col-sm-12">
-            <div class="card table-card">
-              <div class="card-header">
-                <h5>Recent Orders</h5>
-              </div>
-              <div class="card-body p-0">
-                <div class="table-responsive">
-                  <table class="table">
-                    <tr>
-                      <th>Image</th>
-                      <th>Product Code</th>
-                      <th>Customer</th>
-                      <th>Purchased On</th>
-                      <th>Status</th>
-                      <th>Transaction ID</th>
-                    </tr>
-                    <tr>
-                      <td><img src="../assets/images/widget/p1.jpg" alt="prod img" class="img-fluid" /></td>
-                      <td>PNG002413</td>
-                      <td>Jane Elliott</td>
-                      <td>06-01-2017</td>
-                      <td><span class="badge bg-primary">Shipping</span></td>
-                      <td>#7234421</td>
-                    </tr>
-                    <tr>
-                      <td><img src="../assets/images/widget/p2.jpg" alt="prod img" class="img-fluid" /></td>
-                      <td>PNG002344</td>
-                      <td>John Deo</td>
-                      <td>05-01-2017</td>
-                      <td><span class="badge bg-danger">Failed</span></td>
-                      <td>#7234486</td>
-                    </tr>
-                    <tr>
-                      <td><img src="../assets/images/widget/p3.jpg" alt="prod img" class="img-fluid" /></td>
-                      <td>PNG002653</td>
-                      <td>Eugine Turner</td>
-                      <td>04-01-2017</td>
-                      <td><span class="badge bg-success">Delivered</span></td>
-                      <td>#7234417</td>
-                    </tr>
-                    <tr>
-                      <td><img src="../assets/images/widget/p4.jpg" alt="prod img" class="img-fluid" /></td>
-                      <td>PNG002156</td>
-                      <td>Jacqueline Howell</td>
-                      <td>03-01-2017</td>
-                      <td><span class="badge bg-warning">Pending</span></td>
-                      <td>#7234454</td>
-                    </tr>
-                  </table>
-                </div>
-              </div>
-            </div>
-          </div>
-          <!-- Recent Orders end -->
+  <body>
+    <div id="signin">
+      <aside class="login-art" aria-label="Surgical Wholesale Mart">
+        <div class="art-frame">
+          <div class="art-subtitle">Employee portal</div>
+          <h1
+            >Welcome to<br /><span>Surgical<br />Wholesale Mart</span></h1
+          >
+          <p>Sign in to your SWM account.</p>
+          <div class="art-logo" role="img" aria-label="SWM"></div>
+          <div class="art-caption">Surgical Wholesale Mart</div>
         </div>
-        <!-- [ Main Content ] end -->
-      </div>
+      </aside>
+      <section class="login-side">
+        <svg aria-hidden="true" class="ribbon" viewBox="0 0 365 195">
+          <defs>
+            <linearGradient id="peach" x2=".82" y2="1">
+              <stop stop-color="#ffb082" />
+              <stop offset="1" stop-color="#ffdfd3" />
+            </linearGradient>
+            <linearGradient id="orange" x2=".3" y2="1">
+              <stop stop-color="#ff7300" />
+              <stop offset="1" stop-color="#ffa533" />
+            </linearGradient>
+          </defs>
+          <path d="M0 0H365V195C290 67 282 116 102 59Q40 34 0 0" fill="url(#peach)" />
+          <path d="M132 0H365V125C293 69 176 104 132 0" fill="url(#orange)" />
+        </svg>
+        <div class="mobile-art"><div class="art-logo"></div></div>
+        <form id="login">
+          <svg aria-hidden="true" class="corner" viewBox="0 0 220 161">
+            <defs>
+              <radialGradient id="fold" cx="92%" cy="0%" r="125%">
+                <stop stop-color="#ff9b3e" />
+                <stop offset=".58" stop-color="#ffc28e" />
+                <stop offset="1" stop-color="#fff3f0" />
+              </radialGradient>
+            </defs>
+            <path fill="url(#fold)" d="M0 0H220V161C161 49 180 104 53 41Q19 22 0 0" />
+          </svg>
+          <div class="login-badge">Employee login</div>
+          <h2>Welcome</h2>
+          <p class="login-copy">Sign in to continue to your SWM account.</p>
+          <div class="control login-id">
+            <svg aria-hidden="true"><use href="../assets/portal/icons.svg#mail"></use></svg>
+            <input
+              id="username"
+              name="username"
+              type="text"
+              placeholder="Enter your email"
+              aria-label="Email or user ID"
+              title="Use your assigned user ID"
+              required
+              autocomplete="username"
+              autocapitalize="none"
+              spellcheck="false"
+            />
+          </div>
+          <div class="control login-pw">
+            <svg aria-hidden="true"><use href="../assets/portal/icons.svg#lock"></use></svg>
+            <input
+              id="password"
+              name="password"
+              type="password"
+              aria-label="Password"
+              placeholder="Enter your password"
+              required
+              autocomplete="current-password"
+            />
+            <button class="icon" type="button" id="reveal" aria-label="Show password"
+              ><svg><use href="../assets/portal/icons.svg#eye-off"></use></svg
+            ></button>
+          </div>
+          <div class="login-help"><button type="button" data-act="forgot">Forgot password?</button></div>
+          <p id="login-alert" role="alert" hidden></p>
+          <button class="primary" type="submit"
+            >Sign in <svg aria-hidden="true"><use href="../assets/portal/icons.svg#arrow-right"></use></svg
+          ></button>
+          <div class="login-contact"
+            ><span>Need access? <button type="button" data-act="contact">Contact your administrator</button></span></div
+          >
+        </form>
+      </section>
     </div>
-    <!-- [ Main Content ] end -->
-    @@include('../layouts/footer-block.html')
-    <!-- [Page Specific JS] start -->
-    <script src="../assets/js/plugins/apexcharts.min.js"></script>
-    <script src="../assets/js/plugins/jsvectormap.min.js"></script>
-    <script src="../assets/js/plugins/world.js"></script>
-    <script src="../assets/js/plugins/world-merc.js"></script>
-    <script src="../assets/js/pages/dashboard-sales.js"></script>
-    <!-- [Page Specific JS] end -->
-    @@include('../layouts/footer-js.html')
-  </body>
-  <!-- [Body] end -->
-</html>
+    <div id="workspace" hidden>
+      <header><div class="wrap" id="top"></div></header>
+      <div class="wrap" id="steps" hidden></div>
+      <main class="wrap" id="main"></main>
+    </div>
+    <div id="map-card" hidden>
+      <section class="panel map">
+        <div class="panel-heading"
+          ><h2 id="regional-map-title">Regional Map</h2><small><i class="dot"></i> 10 locations</small></div
+        >
+        <div class="position-relative" role="region" aria-labelledby="regional-map-title">
+          <div id="world-map-markers" class="set-map"></div>
+          <div class="map-locations"></div>
+        </div>
+        <template id="map-location-template">
+          <div class="map-location">
+            <button type="button" class="location-dot" aria-expanded="false"></button>
+            <div class="location-popover" role="group" hidden>
+              <span data-popper-arrow></span>
+              <h6 class="mb-2 d-flex align-items-center gap-1">
+                <svg aria-hidden="true"><use href="../assets/portal/icons.svg#map-pin"></use></svg>
+                <span class="location-name"></span>
+              </h6>
+              <address class="mb-3"></address>
+              <div class="d-flex gap-2">
+                <a
+                  class="btn btn-primary btn-sm flex-grow-1"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Get directions in Google Maps"
+                >
+                  <svg aria-hidden="true"><use href="../assets/portal/icons.svg#navigation"></use></svg> Get directions
+                </a>
+                <button class="btn btn-light-primary btn-sm" type="button">
+                  <svg aria-hidden="true"><use href="../assets/portal/icons.svg#share-2"></use></svg> Share
+                </button>
+              </div>
+            </div>
+          </div>
+        </template>
+        <div id="location-status" role="status" aria-live="polite" aria-atomic="true"></div>
+      </section>
+    </div>
+    <div id="toast" role="status" hidden></div>
+    <noscript>Please enable JavaScript to use the rates portal.</noscript>
+  </body></html
+>

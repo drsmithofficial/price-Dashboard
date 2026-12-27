@@ -85,57 +85,6 @@
   }
 }
 
-.upgrade-card {
-  .card-body {
-    padding-bottom: 100px;
-    z-index: 1;
-    position: relative;
-  }
-
-  > .container {
-    z-index: 5;
-    position: relative;
-    margin-top: -60px;
-  }
-
-  .up-price-table {
-    td {
-      border-color: $body-bg;
-    }
-
-    th {
-      border: none;
-
-      + th {
-        border-radius: 5px 5px 0 0;
-        padding: 20px 0;
-      }
-    }
-
-    tbody {
-      tr {
-        &:first-child td {
-          border-top: none;
-        }
-      }
-    }
-
-    td,
-    th {
-      text-align: right;
-
-      + td,
-      + th {
-        text-align: center;
-      }
-
-      + td {
-        border-left: 1px solid $body-bg;
-      }
-    }
-  }
-}
-
 // ======= Burgur menu start
 
 .hamburger {

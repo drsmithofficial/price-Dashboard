@@ -1,17 +1,3 @@
-/**
-=========================================================================
-=========================================================================
-Template Name: Gradient Able - Admin Template
-Author: CodedThemes
-Support: https://codedthemes.support-hub.io/
-File: themes.js
-Description:  this file will contains overall theme setup and handle
-              behavior of live custumizer like Dark/Light, LTR/RTL,
-              preset color, theme layout, theme contarast etc.
-=========================================================================
-=========================================================================
-*/
-
 var rtl_flag = false;
 var dark_flag = false;
 
@@ -292,17 +278,6 @@ function layout_change(layout) {
   if (layout === 'dark') {
     dark_flag = true; // Set the dark flag to true
 
-    // Update logo sources for dark theme
-    const authSideFooterImg = document.querySelector('.auth-main.v1 .auth-sidefooter img');
-    if (authSideFooterImg) {
-      authSideFooterImg.setAttribute('src', '../assets/images/logo-white.svg');
-    }
-
-    const footerLogo = document.querySelector('.footer-top .footer-logo');
-    if (footerLogo) {
-      footerLogo.setAttribute('src', '../assets/images/logo-white.svg');
-    }
-
     // Update the active button state for dark theme
     const activeBtn = document.querySelector('.theme-layout .btn.active');
     if (activeBtn) {
@@ -314,17 +289,6 @@ function layout_change(layout) {
     }
   } else {
     dark_flag = false; // Set the dark flag to false for light theme
-
-    // Update logo sources for light theme
-    const authSideFooterImg = document.querySelector('.auth-main.v1 .auth-sidefooter img');
-    if (authSideFooterImg) {
-      authSideFooterImg.setAttribute('src', '../assets/images/logo-dark.svg');
-    }
-
-    const footerLogo = document.querySelector('.footer-top .footer-logo');
-    if (footerLogo) {
-      footerLogo.setAttribute('src', '../assets/images/logo-dark.svg');
-    }
 
     // Update the active button state for light theme
     const activeBtn = document.querySelector('.theme-layout .btn.active');
