@@ -1,4 +1,8 @@
 'use strict';
+// Only the published project uses fictional data. An unavailable local
+// service must never silently turn a real employee login into a demo.
+const showcase = location.origin === 'https://drsmithofficial.github.io' && location.pathname.startsWith('/price-Dashboard/');
+let demo;
 const $ = (selector) => document.querySelector(selector);
 const main = $('#main'),
   mapCard = $('#map-card'),
@@ -66,6 +70,15 @@ function toast(text) {
   toastTimer = setTimeout(() => (t.hidden = true), 3800);
 }
 async function api(route, data, method) {
+  if (showcase) {
+    try {
+      demo ??= await import('../demo/portal.js');
+      return await demo.request(route, data);
+    } catch (err) {
+      if (err.status === 401 && state?.user) lockScreen();
+      throw err;
+    }
+  }
   const isFile = data instanceof File;
   const body = isFile ? data : JSON.stringify(data);
   const response = await fetch('/api/' + route, {
@@ -204,7 +217,7 @@ async function signIntoPortal(route, data) {
   });
 }
 function thumbnail(id, alt = '') {
-  const src = `/api/image?id=${encodeURIComponent(id)}&amp;small&amp;photo=${imageKey}`;
+  const src = showcase ? esc(demo.image(id)) : `/api/image?id=${encodeURIComponent(id)}&amp;small&amp;photo=${imageKey}`;
   return `<img ${alt ? 'class="thumb"' : 'loading="lazy"'} src="${src}" alt="${esc(alt)}">`;
 }
 function renderTop() {
@@ -327,7 +340,7 @@ function home() {
   const total = state.categories.reduce((n, p) => n + p.count, 0);
   const q = state.quotes;
   main.innerHTML = `<section class="scene banner"><div class="hero-copy">
- <div class="eyebrow">SWM Rates Portal</div><h1>${greeting}, ${esc(state.user.name.split(' ')[0])}</h1>
+ <div class="eyebrow">SWM Rates Portal${showcase ? ' · Demo' : ''}</div><h1>${greeting}, ${esc(state.user.name.split(' ')[0])}</h1>
  <p>${new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
  <div class="row">${btn('Find product rates', 'rates', 'search', 'white')}${uploadListButton('glass')}${draftButton('glass')}</div>
  </div><img src="../assets/portal/campus.svg" alt=""></section>
@@ -377,12 +390,12 @@ function historyPage() {
 function currencyButton() {
   return btn(currency || 'Choose currency', 'currency', 'globe', 'outline');
 }
-const attribution = '<a href="https://www.exchangerate-api.com" target="_blank" rel="noreferrer">Rates by Exchange Rate API</a>';
+const attribution = showcase ? 'Sample conversion rates' : '<a href="https://www.exchangerate-api.com" target="_blank" rel="noreferrer">Rates by Exchange Rate API</a>';
 function rateLabel() {
   if (!fx) return 'Choose a currency to see selling prices.';
   if (fx.code === 'INR') return 'Prices in Indian rupees';
   return (
-    '1 INR = ' + esc(fx.rate) + ' ' + fx.code + ' · ' + (fx.source === 'Manual' ? 'Manual rate' : stamp(fx.asOf) + ' · ' + attribution)
+    '1 INR = ' + esc(fx.rate) + ' ' + fx.code + ' · ' + (fx.source === 'Manual' ? 'Manual rate' : showcase ? attribution : stamp(fx.asOf) + ' · ' + attribution)
   );
 }
 function picker(admin = false, choose = null) {
@@ -428,7 +441,7 @@ function exchange(code, parent) {
   const c = state.fx.find((x) => x.code === code);
   const d = dialog(
     'Exchange rate · ' + code,
-    `<form><p>1 INR in ${code}. Leave empty to use the daily rate.</p>
+    `<form><p>1 INR in ${code}. Leave empty to use the ${showcase ? 'sample' : 'daily'} rate.</p>
  <label>Manual exchange rate<input name="rate" inputmode="decimal" placeholder="${esc(c.rate)}" value="${esc(c.manual)}"></label>
  <div class="row end"><button class="primary">Save rate</button></div></form>`
   );
@@ -497,7 +510,7 @@ async function confirmPriceRows(rows) {
   const d = dialog(
     'Confirm selling price' + (entries.length > 1 ? 's' : ''),
     `
-  <p>These prices will be saved for everyone. No additional margin will be added.</p>
+  <p>These prices will be saved ${showcase ? 'in this browser' : 'for everyone'}. No additional margin will be added.</p>
   <div class="price-check">${entries.map((p) => `<div class="review"><div><b>${esc(p.name)}</b><small>${esc(p.id)}</small></div><strong>${p.currency} ${esc(p.amount)}</strong></div>`).join('')}</div>
   <label class="declaration"><input type="checkbox" id="accept-price"><span>${esc(state.priceDeclaration)}</span></label>
   <div class="row end"><button type="button" class="primary" id="confirm-price" disabled>Confirm and save</button></div>`
@@ -529,7 +542,7 @@ async function persistPrice(item) {
 function addRate(p) {
   const d = dialog(
     'Add selling price',
-    `<form><b>${esc(p.name)}</b><p>Enter the final selling price. Everyone will use this rate after you confirm it.</p>
+    `<form><b>${esc(p.name)}</b><p>Enter the final selling price. ${showcase ? 'This rate will be saved in this browser.' : 'Everyone will use this rate after you confirm it.'}</p>
   ${textField('Selling price (' + currency + ')', 'amount', '', 'type="number" min=".01" step=".01" autofocus')}
   <div class="row end">${btn('Cancel', 'close', '', 'outline')}<button class="primary">Review price</button></div></form>`
   );
@@ -539,7 +552,7 @@ function addRate(p) {
     try {
       if (await persistPrice({ id: p.id, name: p.name, amount: f.amount.value })) {
         d.close();
-        toast('Selling price confirmed and saved for everyone.');
+        toast(showcase ? 'Selling price saved in this browser.' : 'Selling price confirmed and saved for everyone.');
       }
     } catch (err) {
       if (err.status === 409) {
@@ -1176,7 +1189,7 @@ function detail(q) {
  ${owned && !expired ? btn('Edit validity', 'validity', 'edit-3', 'link') : ''}</div>
  <div class="row actions">${owned && !draft ? btn('Revise', 'revise', 'edit-3', 'outline') : ''}${owned ? btn('Renew access', 'renew', 'rotate-cw', 'outline') : ''}
  ${expired ? '' : btn('Share', 'share', 'share-2', 'primary')}</div>
- <small>Local links work on this computer only.</small>`
+ <small>${showcase ? 'Demo only. Copied links are snapshots and cannot be recalled.' : 'Local links work on this computer only.'}</small>`
      : '<p>Archived revision · This quotation has been superseded.</p>'
  }`,
     true
@@ -1186,7 +1199,7 @@ function detail(q) {
 function linkSettings(q, old, renew) {
   const d = dialog(
     renew ? 'Renew access' : 'Edit validity',
-    `<form><p>${renew ? 'This will replace the current link and PIN.' : 'The link and PIN will stay the same.'}</p>
+    `<form><p>${showcase ? 'Changes apply to newly copied links only.' : renew ? 'This will replace the current link and PIN.' : 'The link and PIN will stay the same.'}</p>
       ${linkFields(renew ? { days: '' } : q.access)}
       <small class="hint expiry-preview" aria-live="polite"></small>
       <div class="row end"><button class="primary">${renew ? 'Create new link' : 'Save changes'}</button></div></form>`
@@ -1254,7 +1267,7 @@ function requestHelp(reset) {
   const kind = reset ? 'Password reset' : 'Access';
   const d = dialog(
     reset ? 'Forgot password?' : 'Contact your administrator',
-    `<form><p>${reset ? 'Request a password reset from your administrator.' : 'Leave your name and contact details to request portal access.'} Your request will appear in the local administrator inbox.</p>
+    `<form><p>${showcase ? 'Use sample details only. This request stays in the demo inbox on this browser.' : (reset ? 'Request a password reset from your administrator.' : 'Leave your name and contact details to request portal access.') + ' Your request will appear in the local administrator inbox.'}</p>
  ${textField(reset ? 'User ID' : 'Name and contact details', 'contact', reset ? $('#username').value : '', 'maxlength="250"')}
  <div class="row end"><button class="primary">${reset ? 'Request reset' : 'Request access'}</button></div></form>`
   );
@@ -1263,7 +1276,7 @@ function requestHelp(reset) {
     try {
       await api('help', { kind, contact: e.target.contact.value });
       d.close();
-      toast('Request saved for your administrator.');
+      toast(showcase ? 'Request saved in this browser’s demo inbox.' : 'Request saved for your administrator.');
     } catch (err) {
       report(err);
     }
@@ -1326,7 +1339,7 @@ async function act(b) {
     case 'save-line-price': {
       const fields = b.closest('[data-line]').querySelectorAll('input');
       if ([...fields].every((f) => f.reportValidity()) && (await persistPrice(draft.items[i])))
-        toast('Selling price confirmed and saved for everyone.');
+        toast(showcase ? 'Selling price saved in this browser.' : 'Selling price confirmed and saved for everyone.');
       return;
     }
     case 'lookup':
@@ -1487,12 +1500,16 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden && state?.user && !document.querySelector('dialog[open]')) refreshShared().catch(report);
 });
 function startPortal() {
+  if (showcase) {
+    $('.login-badge').textContent = 'Employee demo';
+    $('.login-copy').textContent = 'Sign in with your demo account. Use sample data only.';
+  }
   const action = location.hash.slice(1);
   if (action) history.replaceState(null, '', location.pathname + location.search);
   if (action === 'invalid-login') return signIn.error('Incorrect user ID or password.');
   if (action === 'login-limit') return signIn.error('Too many attempts. Try again in a minute.');
   if (action === 'forgot' || action === 'contact') return requestHelp(action === 'forgot');
   const handoff = /^signed-in=([\w-]{43})$/.exec(action);
-  if (handoff) return signIntoPortal('complete-login', { handoff: handoff[1] });
+  if (!showcase && handoff) return signIntoPortal('complete-login', { handoff: handoff[1] });
 }
 startPortal();

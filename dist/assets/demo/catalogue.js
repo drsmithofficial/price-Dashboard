@@ -1,0 +1,143 @@
+// Fictional product examples and indicative conversion factors for presentations.
+// Never build this public file from the company's stock or account exports.
+const samples = {
+  'Hospital furniture': {
+    'ICU Bed': 42000,
+    'Electric ICU Bed': 62000,
+    'Fowler Bed': 16500,
+    'Semi Fowler Bed': 9700,
+    'Hospital Bed': 7800,
+    'Patient Bed': 8500,
+    'Hospital Bed Mattress': 3200,
+    'Delivery Bed': 23500,
+    'Bed Side Locker': 2800,
+    'Over Bed Table': 3300,
+    'Examination Table': 10500,
+    'Examination Couch': 14800,
+    Wheelchair: 6800,
+    'Stretcher Trolley': 10600,
+    'Patient Stretcher': 5600,
+    'Instrument Trolley': 4600,
+    'Dressing Trolley': 7100,
+    'Emergency Crash Cart': 21000,
+    'Anesthesia Trolley': 15200,
+    'IV Stand': 1200,
+    'Bed Side Screen': 3800,
+    'Baby Cradle': 5250,
+    'Foot Step': 1250,
+    'Revolving Stool': 2200,
+    'Waiting Chair': 5200,
+    'Patient Transfer Trolley': null
+  },
+  'Electronic equipment': {
+    'Patient Monitor': 24000,
+    '5 Para Monitor': 28500,
+    'Multipara Monitor': 31500,
+    'ECG Machine': 18500,
+    'Syringe Pump': 13000,
+    'Infusion Pump': 16200,
+    Defibrillator: 76500,
+    'Pulse Oximeter': 1200,
+    'Digital Thermometer': 180,
+    'Digital BP Monitor': 1600,
+    Ventilator: 355000,
+    'Baby Warmer': 34000,
+    'Phototherapy Unit': 21500,
+    'Portable Suction Machine': 6400,
+    Nebulizer: 1350,
+    'Fetal Doppler': 4200,
+    'EEG Machine': null
+  },
+  'Medical air products': {
+    'Oxygen Cylinder': 7200,
+    'Oxygen Concentrator': 29000,
+    'Oxygen Flowmeter': 1200,
+    'Oxygen Cylinder Trolley': 2200,
+    'Oxygen Regulator': 1650,
+    'Medical Air Compressor': 31000,
+    'Oxygen Outlet': 950,
+    'Vacuum Regulator': 1700,
+    'Medical Gas Manifold': null
+  },
+  'Medical equipment': {
+    'OT Table': 72500,
+    'OT Light': 54500,
+    'LED OT Light': 69500,
+    Autoclave: 21700,
+    Stethoscope: 850,
+    'BP Apparatus': 1300,
+    'Steam Sterilizer': 35000,
+    'Suction Machine': 8200,
+    'Weighing Scale': 2300,
+    Microscope: 17800,
+    'Centrifuge Machine': 5500,
+    'Anesthesia Machine': null
+  },
+  'Surgical instruments': {
+    'Surgical Scissors': 380,
+    'Artery Forceps': 540,
+    'Needle Holder': 470,
+    'Dressing Forceps': 240,
+    'Scalpel Handle': 160,
+    'Surgical Instrument Set': 8200,
+    Retractor: 530,
+    'Sponge Holding Forceps': 660
+  },
+  'Surgical disposables': {
+    'Surgical Gloves': 48,
+    'Surgical Mask': 5,
+    Syringe: 8,
+    'IV Cannula': 32,
+    'IV Set': 18,
+    'Oxygen Mask': 75,
+    Catheter: 42,
+    'Gauze Swab': 12
+  },
+  'Hospital linen': {
+    'Hospital Bed Sheet': 380,
+    'Patient Gown': 460,
+    'Surgical Gown': 650,
+    'Surgeon Cap': 55,
+    'Pillow Cover': 80,
+    'Hospital Blanket': 680,
+    'OT Drape': 225
+  }
+};
+
+export const catalogue = Object.entries(samples).flatMap(([category, rows], group) =>
+  Object.entries(rows).map(([name, original], i) => ({ id: 'DEMO-' + (group + 1) + '-' + (i + 1), name, category, original }))
+);
+
+export const rates = {
+  INR: 1,
+  AED: 0.044,
+  USD: 0.012,
+  EUR: 0.011,
+  GBP: 0.0092,
+  SAR: 0.045,
+  AUD: 0.018,
+  BDT: 1.43,
+  BHD: 0.0045,
+  CAD: 0.016,
+  CHF: 0.0105,
+  CNY: 0.086,
+  EGP: 0.58,
+  HKD: 0.093,
+  IDR: 190,
+  JPY: 1.78,
+  KES: 1.54,
+  KWD: 0.0037,
+  LKR: 3.55,
+  MYR: 0.053,
+  NGN: 18.2,
+  NPR: 1.6,
+  NZD: 0.02,
+  OMR: 0.0046,
+  PKR: 3.32,
+  QAR: 0.043,
+  RUB: 1.06,
+  SGD: 0.016,
+  THB: 0.41,
+  TRY: 0.42,
+  ZAR: 0.22
+};

@@ -1,5 +1,17 @@
 # SWM Rates Portal
 
+## Temporary GitHub Pages showcase
+
+[Open the browser demo](https://drsmithofficial.github.io/price-Dashboard/dist/dashboard/index.html). The public profiles are `demo` (owner), `admin` and `employee`. All use `SWMdemo`. These credentials only select a demo role. They do not protect private information.
+
+Use fictional information throughout. All prices and conversion factors are examples. Try [the sample upload](https://drsmithofficial.github.io/price-Dashboard/dist/assets/demo/sample.csv) with **Upload PI or Excel**. The spreadsheet and PDF readers run in the browser. You can upload a sample photo to populate the demo gallery.
+
+This version only runs under the published project URL. It has no application server or central database. Drafts, quotations, photos, manual rates and prices stay in that browser profile's site storage. Clearing site data removes them. Use a separate browser profile for presentations. No signed-in session is restored after a reload.
+
+**Share** copies a demo quotation with a PIN-protected snapshot in the link fragment. Send the PIN separately. This works in another browser, but the PIN cannot be protected against offline guessing and expiry depends on the recipient's clock. An existing copy cannot be recalled or updated. Copy a new link after any change. Large photos can make a link too long for messaging apps.
+
+The installed portal below remains separate. The demo build takes its sample data from `src/assets/demo` and public office labels from the map. Never publish the installed data directory.
+
 ## Local use on this PC
 
 Double-click **index.html**. The login screen opens immediately while the browser checks the local service and requests startup if needed. Select **Open** if your browser asks. You can enter your details and press **Enter** or select **Sign in** while the service starts. The portal shows **Verifying your access** while checking your credentials. A green check and personal welcome appear once access is confirmed. If the browser blocked startup, select **Sign in** again and allow the portal to open.

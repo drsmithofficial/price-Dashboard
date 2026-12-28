@@ -1,5 +1,7 @@
 import { copyFileSync, cpSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { compileString } from 'sass';
+import { officesFromMap } from './offices.mjs';
+import { makeDocument } from './document-template.mjs';
 const target = 'dist/assets/portal';
 mkdirSync(target, { recursive: true });
 cpSync('src/assets/portal', target, { recursive: true });
@@ -18,6 +20,28 @@ const map = scss.slice(
 );
 writeFileSync(target + '/map.css', compileString(map).css);
 copyFileSync('src/html/dashboard/index.html', 'dist/dashboard/index.html');
+
+// Standalone GitHub Pages showcase. Only public assets and synthetic data
+// belong here. Building this bundle never opens the installed portal store.
+const demo = 'dist/assets/demo';
+cpSync('src/assets/demo', demo, { recursive: true });
+for (const file of ['document-template', 'match', 'list-parser'])
+  copyFileSync('server/' + file + '.mjs', demo + '/' + file + '.js');
+for (const [file, dest] of [
+  ['decimal.js/decimal.mjs', 'decimal.js'],
+  ['decimal.js/LICENCE.md', 'decimal-license.txt'],
+  ['@e965/xlsx/xlsx.mjs', 'xlsx.js'],
+  ['@e965/xlsx/LICENSE', 'xlsx-license.txt'],
+  ['pdfjs-dist/build/pdf.min.mjs', 'pdf.js'],
+  ['pdfjs-dist/build/pdf.worker.min.mjs', 'pdf.worker.js'],
+  ['pdfjs-dist/LICENSE', 'pdf-license.txt']
+]) {
+  const text = readFileSync('node_modules/' + file, 'utf8').replaceAll('\r\n', '\n');
+  writeFileSync(demo + '/' + dest, text.trimEnd() + '\n');
+}
+writeFileSync(demo + '/offices.js', 'export default ' + JSON.stringify(officesFromMap(), null, 2) + ';\n');
+const preview = makeDocument({ logo: '../assets/portal/swm.png', demo: true });
+writeFileSync('dist/dashboard/quotation.html', preview.lock());
 
 // Render the same login without dashboard scripts, map assets or server calls.
 // File URLs cannot reliably reference a separate SVG sprite, so embed just

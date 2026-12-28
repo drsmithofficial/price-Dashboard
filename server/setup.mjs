@@ -1,3 +1,4 @@
+import { officesFromMap } from './offices.mjs';
 import { get, run, atomic, passwordHash, seal, importProducts, refreshRates, hash, directory } from './store.mjs';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -43,27 +44,11 @@ if (op === 'user') {
   importProducts(rows);
   console.log('Stock rows:', rows.length);
 } else if (op === 'offices') {
-  const js = readFileSync(new URL('../src/assets/js/pages/dashboard-map.js', import.meta.url), 'utf8');
-  const labels = [
-    'Jhajjar, Haryana',
-    'Kapashera, Delhi',
-    'Patna, Bihar',
-    'Kolkata, West Bengal',
-    'Varanasi, Uttar Pradesh',
-    'Guwahati, Assam',
-    'Nagpur, Maharashtra',
-    'Sharjah, UAE',
-    'Daryaganj, Delhi',
-    'Bhagirath Place, Delhi'
-  ];
-  const places = [...js.matchAll(/name: '([^']+)',\s*address: '([^']+)'/g)];
-  if (places.length !== labels.length) throw Error('Review office labels before importing.');
-  atomic(() =>
-    places.forEach(([, name, address], i) => {
-      if (!labels[i].startsWith(name.split(',')[0])) throw Error('Unrecognized location');
-      run('INSERT OR REPLACE INTO offices VALUES (?,?,?)', name, labels[i], address);
-    })
-  );
+  const places = officesFromMap();
+  atomic(() => {
+    for (const { id, label, address } of places)
+      run('INSERT OR REPLACE INTO offices VALUES (?,?,?)', id, label, address);
+  });
   console.log('Offices:', places.length);
 } else if (op === 'gallery') {
   const url = new URL(await hidden('Shared gallery URL:'));
