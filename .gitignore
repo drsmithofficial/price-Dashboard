@@ -112,3 +112,5 @@ src/assets/.DS_Store
 *.sqlite-shm
 portal.key
 staged-stock.json
+# Per-PC Live Server launcher path
+/.vscode/settings.json

@@ -14,13 +14,17 @@ The installed portal below remains separate. The demo build takes its sample dat
 
 ## Local use on this PC
 
-Double-click **index.html**. The login screen opens immediately while the browser checks the local service and requests startup if needed. Select **Open** if your browser asks. You can enter your details and press **Enter** or select **Sign in** while the service starts. The portal shows **Verifying your access** while checking your credentials. A green check and personal welcome appear once access is confirmed. If the browser blocked startup, select **Sign in** again and allow the portal to open.
+**In VS Code**, right-click the portal's **index.html** and choose **Open with Live Server**. The Windows launcher starts SWM in the background, waits for it to respond, then opens the [employee login](http://127.0.0.1:4317/dist/dashboard/index.html). No separate command or browser confirmation is needed. Opening it again reuses the running service. Other projects in the same workspace still open at their Live Server URLs.
+
+**In File Explorer**, double-click **index.html**. The browser checks the local service and may ask you to select **Open** to start it. You can enter your details while it starts. If the browser blocked startup, select **Sign in** again and allow the portal to open.
 
 Enter your user ID and password each time you open or refresh the portal. Each tab signs in independently. You can return to your saved drafts after signing in again.
 
 The service runs in the background after launch. Nothing starts at Windows sign-in. The [direct portal URL](http://127.0.0.1:4317/dist/dashboard/index.html) works while the service is running. **Start SWM Portal.cmd** remains available as a backup. For a foreground session, run `npm start` and stop it with Ctrl+C.
 
 ### Windows launcher setup
+
+The Live Server integration is already configured on this PC for both the `code` workspace and the portal folder. For a new installation, run `.\server\configure-live-server.ps1` from the portal folder in PowerShell. If VS Code opens a parent folder instead, supply its path with `-WorkspaceRoot`, for example `.\server\configure-live-server.ps1 -WorkspaceRoot ..\..` for the `code` workspace. This installs the launcher and writes the local executable path to that workspace's `.vscode/settings.json`. Keep that setting local to this PC. To remove the integration, repeat the command with `-Uninstall` for each configured workspace before removing the launcher.
 
 The launcher is installed for the current Windows account. After moving the project, changing the Node.js installation path or setting up another Windows account, run `.\server\register-launcher.ps1` from the project folder in PowerShell. This builds the small Windows launcher with the .NET Framework compiler and registers only `swm-rates://open/`. The launcher runs the configured local `server/launch.mjs` without passing any link data to Node.
 
