@@ -30,7 +30,10 @@ const categories = {
   'Surgical disposables': 'box',
   'Hospital linen': 'square'
 };
-let state,
+// A fresh document always starts signed out, even in a shared browser.
+let sessionKey = '',
+  imageKey = '',
+  state,
   page = 'home',
   currency = '',
   fx = null,
@@ -67,7 +70,11 @@ async function api(route, data, method) {
   const body = isFile ? data : JSON.stringify(data);
   const response = await fetch('/api/' + route, {
     method: method || (data === undefined ? 'GET' : 'POST'),
-    headers: { 'X-SWM': '1', ...(isFile ? {} : { 'Content-Type': 'application/json' }) },
+    headers: {
+      'X-SWM': '1',
+      ...(sessionKey ? { 'X-SWM-Session': sessionKey } : {}),
+      ...(isFile ? {} : { 'Content-Type': 'application/json' })
+    },
     // Let a pending autosave finish on tab close, within the browser's keepalive limit.
     keepalive: route === 'draft' && new Blob([body]).size < 60000,
     body
@@ -112,6 +119,7 @@ function closeAll() {
   document.querySelectorAll('dialog').forEach((d) => d.close());
 }
 function lockScreen(message = '') {
+  sessionKey = imageKey = '';
   closeAll();
   clearTimeout(toastTimer);
   $('#toast')?.remove();
@@ -143,11 +151,7 @@ function lockScreen(message = '') {
   topbar.replaceChildren();
   main.replaceChildren();
   $('#login').reset();
-  $('#password').type = 'password';
-  $('#reveal').innerHTML = icon('eye-off');
-  $('#reveal').setAttribute('aria-label', 'Show password');
-  $('#login-alert').textContent = message;
-  $('#login-alert').hidden = !message;
+  signIn.error(message);
   $('#username').focus();
 }
 async function signOut() {
@@ -170,37 +174,38 @@ function activity() {
   idleTimer = setTimeout(() => signOut().catch(report), 900000);
 }
 for (const ev of ['pointerdown', 'keydown', 'touchstart', 'wheel']) document.addEventListener(ev, activity, { passive: true });
-$('#reveal').onclick = () => {
-  const input = $('#password'),
-    show = input.type === 'password';
-  input.type = show ? 'text' : 'password';
-  $('#reveal').innerHTML = icon(show ? 'eye' : 'eye-off');
-  $('#reveal').setAttribute('aria-label', show ? 'Hide password' : 'Show password');
-};
 $('#login').onsubmit = async (e) => {
   e.preventDefault();
-  const submit = e.target.querySelector('[type=submit]');
-  submit.disabled = true;
-  $('#login-alert').hidden = true;
-  try {
-    await api('login', Object.fromEntries(new FormData(e.target)));
-    await openSession();
-  } catch (err) {
-    $('#login-alert').hidden = false;
-    $('#login-alert').textContent = err.message;
-  } finally {
-    submit.disabled = false;
-  }
+  if (e.target.querySelector('[type=submit]').disabled) return;
+  await signIntoPortal('login', Object.fromEntries(new FormData(e.target)));
 };
-async function openSession() {
-  state = await api('session');
-  if (!state.user) return;
-  $('#login').reset();
-  $('#signin').hidden = true;
-  $('#workspace').hidden = false;
-  lastActivity = Date.now();
-  activity();
-  go('home');
+async function signIntoPortal(route, data) {
+  // Run the real check immediately, in parallel with the badge animation.
+  const checking = signIn.verify();
+  let session;
+  try {
+    const auth = await api(route, data);
+    sessionKey = auth.sessionKey;
+    imageKey = auth.imageKey;
+    session = await api('session');
+  } catch (err) {
+    sessionKey = imageKey = '';
+    await checking;
+    return signIn.error(err.status ? err.message : 'Unable to connect. Please try again.');
+  }
+  await checking;
+  if (!session.user) return lockScreen('Unable to complete sign-in. Please try again.');
+  await signIn.welcome(session.user.name);
+  signIn.enter(() => {
+    state = session;
+    lastActivity = Date.now();
+    activity();
+    go('home');
+  });
+}
+function thumbnail(id, alt = '') {
+  const src = `/api/image?id=${encodeURIComponent(id)}&amp;small&amp;photo=${imageKey}`;
+  return `<img ${alt ? 'class="thumb"' : 'loading="lazy"'} src="${src}" alt="${esc(alt)}">`;
 }
 function renderTop() {
   const { name, position } = state.user;
@@ -907,7 +912,7 @@ function editor() {
        ? `<small class="shared-rate">Confirmed price</small><b class="amount">${money(p.amount)}</b>`
        : `<label class="manual">Selling price (${currency})<input required type="number" step=".01" min="0.01" data-amount placeholder="0.00" value="${esc(p.amount)}"></label>${btn('Save price', 'save-line-price', 'check', 'outline')}`
  }
- <div class="row">${p.image ? `<img class="thumb" src="/api/image?id=${p.image}&small" alt="Selected photo">` : ''}
+ <div class="row">${p.image ? thumbnail(p.image, 'Selected photo') : ''}
  ${btn(p.image ? 'Change' : 'Photo', 'photo', 'image', 'outline')}${p.image ? ib('Detach photo', 'detach', 'x-circle') : ''}
  ${ib('Remove from draft', 'remove', 'x')}</div></div>`
          )
@@ -1065,7 +1070,7 @@ function photos(i) {
       r.items
         .map(
           (f) =>
-            `<button data-photo="${esc(f.id)}"><img loading="lazy" src="/api/image?id=${esc(f.id)}&small" alt=""><span>${esc(f.name)}</span></button>`
+            `<button data-photo="${esc(f.id)}">${thumbnail(f.id)}<span>${esc(f.name)}</span></button>`
         )
         .join('') || empty('No matching photos', 'Try a shorter name or upload a photo.');
     d.querySelector('.prev').disabled = offset === 0;
@@ -1164,7 +1169,7 @@ function detail(q) {
     `<div class="summary"><div><h2>${esc(client.name)}</h2><p>${esc(client.address)}<br>${esc(client.phone)} · ${esc(client.email)}</p></div>
  <div><b>${esc(author)}</b><p>${stamp(q.created)} · ${esc(office.label)}<br>1 INR = ${esc(fx.rate)} ${fx.code} · ${fx.source}</p></div></div>
  ${pinPanel(q)}
- ${items.map((p) => `<div class="review">${p.image ? '<img class="thumb" src="/api/image?id=' + esc(p.image) + '&small" alt="Product">' : ''}<div><b>${esc(p.name)}</b><small>${p.margin ? p.margin + '% margin' : 'Manual price'}${p.original ? ' · Original ' + money(p.original, 'INR') : ''}</small></div><b>${money(p.amount, fx.code)}</b></div>`).join('')}
+ ${items.map((p) => `<div class="review">${p.image ? thumbnail(p.image, 'Product') : ''}<div><b>${esc(p.name)}</b><small>${p.margin ? p.margin + '% margin' : 'Manual price'}${p.original ? ' · Original ' + money(p.original, 'INR') : ''}</small></div><b>${money(p.amount, fx.code)}</b></div>`).join('')}
  ${
    active
      ? `<div class="row"><small class="link-expiry">${esc(expiryText(q.access))}</small>
@@ -1466,10 +1471,28 @@ document.addEventListener('keydown', (e) => {
 function saveBeforeLeaving() {
   if (draft && needSave) flush().catch(report);
 }
-window.addEventListener('pagehide', saveBeforeLeaving);
+window.addEventListener('pagehide', () => {
+  saveBeforeLeaving();
+  // Hide private content before a browser can cache this document for Back.
+  closeAll();
+  $('#workspace').hidden = true;
+  $('#login').reset();
+});
+window.addEventListener('pageshow', (event) => {
+  if (event.persisted) location.replace(location.pathname);
+});
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) saveBeforeLeaving();
   if (!document.hidden && state?.user) activity();
   if (!document.hidden && state?.user && !document.querySelector('dialog[open]')) refreshShared().catch(report);
 });
-openSession().catch(() => lockScreen('Start the local SWM Rates Portal service and refresh this page.'));
+function startPortal() {
+  const action = location.hash.slice(1);
+  if (action) history.replaceState(null, '', location.pathname + location.search);
+  if (action === 'invalid-login') return signIn.error('Incorrect user ID or password.');
+  if (action === 'login-limit') return signIn.error('Too many attempts. Try again in a minute.');
+  if (action === 'forgot' || action === 'contact') return requestHelp(action === 'forgot');
+  const handoff = /^signed-in=([\w-]{43})$/.exec(action);
+  if (handoff) return signIntoPortal('complete-login', { handoff: handoff[1] });
+}
+startPortal();

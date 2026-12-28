@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#0e2854" />
     <link rel="icon" href="../assets/portal/mark.svg" />
-    <script defer src="../assets/portal/entry.js"></script>
+    <script src="../assets/portal/entry.js?v=4"></script>
     <link
       rel="preload"
       as="image"
@@ -15,9 +15,10 @@
       media="(min-width: 601px), (min-height: 681px)"
     />
     <link id="portal-styles" rel="stylesheet" href="../assets/portal/style.css?v=4" />
-    <link rel="stylesheet" href="../assets/portal/login.css" />
+    <link rel="stylesheet" href="../assets/portal/login.css?v=3" />
+    <script defer src="../assets/portal/login.js?v=2"></script>
     <link rel="stylesheet" href="../assets/portal/import-rates.css?v=3" />
-    <script defer src="../assets/portal/app.js?v=12"></script>
+    <script defer src="../assets/portal/app.js?v=15"></script>
   </head>
   <body>
     <div id="signin">
@@ -48,7 +49,7 @@
           <path d="M132 0H365V125C293 69 176 104 132 0" fill="url(#orange)" />
         </svg>
         <div class="mobile-art"><div class="art-logo"></div></div>
-        <form id="login">
+        <form id="login" method="post" autocomplete="off">
           <svg aria-hidden="true" class="corner" viewBox="0 0 220 161">
             <defs>
               <radialGradient id="fold" cx="92%" cy="0%" r="125%">
@@ -68,11 +69,11 @@
               id="username"
               name="username"
               type="text"
-              placeholder="Enter your email"
-              aria-label="Email or user ID"
+              placeholder="Enter your user ID"
+              aria-label="User ID"
               title="Use your assigned user ID"
               required
-              autocomplete="username"
+              autocomplete="off"
               autocapitalize="none"
               spellcheck="false"
             />
@@ -86,7 +87,7 @@
               aria-label="Password"
               placeholder="Enter your password"
               required
-              autocomplete="current-password"
+              autocomplete="off"
             />
             <button class="icon" type="button" id="reveal" aria-label="Show password"
               ><svg><use href="../assets/portal/icons.svg#eye-off"></use></svg
@@ -94,12 +95,39 @@
           </div>
           <div class="login-help"><button type="button" data-act="forgot">Forgot password?</button></div>
           <p id="login-alert" role="alert" hidden></p>
-          <button class="primary" type="submit"
-            >Sign in <svg aria-hidden="true"><use href="../assets/portal/icons.svg#arrow-right"></use></svg
-          ></button>
+          <button class="primary" type="submit">
+            <span class="login-label">Sign in</span>
+            <svg class="sign-arrow" aria-hidden="true"><use href="../assets/portal/icons.svg#arrow-right"></use></svg>
+            <span class="login-spinner" aria-hidden="true"></span>
+          </button>
           <div class="login-contact"
             ><span>Need access? <button type="button" data-act="contact">Contact your administrator</button></span></div
           >
+          <div id="access-status" role="status" aria-atomic="true">
+            <svg class="access-badge" viewBox="0 0 160 160" aria-hidden="true">
+              <defs>
+                <linearGradient id="access-fill" x1="0" y1="0" x2=".8" y2="1">
+                  <stop stop-color="var(--shine)" />
+                  <stop offset="1" stop-color="var(--shade)" />
+                </linearGradient>
+              </defs>
+              <circle cx="80" cy="80" r="77" fill="currentColor" opacity=".055" />
+              <circle cx="80" cy="80" r="65" fill="white" stroke="currentColor" stroke-opacity=".15" />
+              <g class="access-orbit">
+                <circle cx="80" cy="80" r="65" stroke="currentColor" stroke-width="3" stroke-dasharray="116 300" />
+                <circle cx="145" cy="80" r="4" fill="currentColor" />
+                <circle cx="15" cy="80" r="4" fill="#ff8214" />
+              </g>
+              <path class="access-shield" fill="url(#access-fill)" d="M76 37Q80 35 84 37L114 50Q119 52 119 57V76Q119 106 84 124Q80 126 76 124Q41 106 41 76V57Q41 52 46 50Z" />
+              <g class="access-person" fill="white">
+                <circle cx="80" cy="69" r="11" />
+                <path d="M60 96C60 80 100 80 100 96Q100 99 97 99H63Q60 99 60 96Z" />
+              </g>
+              <path class="access-check" d="M61 80L74 93L100 65" stroke="white" stroke-width="7" pathLength="1" />
+            </svg>
+            <strong></strong>
+            <p></p>
+          </div>
         </form>
       </section>
     </div>

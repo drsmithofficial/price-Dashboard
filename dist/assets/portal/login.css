@@ -260,6 +260,157 @@
   height: calc(40 * var(--u));
   stroke-width: 2.4;
 }
+.login-spinner {
+  display: none;
+  width: 0.88em;
+  height: 0.88em;
+  border: 0.1em solid #ffffff66;
+  border-top-color: white;
+  border-right-color: white;
+  border-radius: 50%;
+}
+#login .primary[aria-busy='true'] {
+  opacity: 1;
+  filter: none;
+  background: linear-gradient(#ec6900, #ca4100);
+}
+#login .primary[aria-busy='true'] .sign-arrow {
+  display: none;
+}
+#login .primary[aria-busy='true'] .login-spinner {
+  display: block;
+}
+/* Keep the card's dimensions and corner art throughout authentication. */
+#login[data-access] > :not(.corner, #access-status) {
+  visibility: hidden;
+}
+#access-status {
+  --shine: #3188ff;
+  --shade: #0642b5;
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 5%;
+  gap: 10px;
+  color: #1665dc;
+  pointer-events: none;
+  font-family: Manrope, 'Segoe UI', sans-serif;
+}
+#login:not([data-access]) .access-badge {
+  display: none;
+}
+#access-status .access-badge {
+  width: clamp(130px, calc(192 * var(--u)), 215px);
+  height: auto;
+  margin-bottom: clamp(8px, calc(12 * var(--u)), 16px);
+  stroke: none;
+}
+.access-orbit {
+  transform-origin: center;
+}
+.access-shield {
+  filter: drop-shadow(0 5px 6px #093d8d30);
+}
+#access-status strong {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font-size: clamp(23px, calc(39 * var(--u)), 46px);
+  line-height: 1.18;
+  font-weight: 800;
+  letter-spacing: -.04em;
+  color: #102848;
+}
+#access-status p {
+  margin: 0;
+  color: #405373;
+  font-size: clamp(15px, calc(21 * var(--u)), 24px);
+  letter-spacing: -.015em;
+  text-wrap: balance;
+}
+.access-check,
+[data-access='verified'] .access-person,
+[data-access='verified'] .access-orbit {
+  display: none;
+}
+[data-access='verified'] #access-status {
+  --shine: #19be94;
+  --shade: #00795e;
+  color: #00a57b;
+}
+[data-access='verified'] .access-check {
+  display: block;
+}
+@media (max-width: 950px) {
+  #access-status strong {
+    font-size: clamp(23px, 6.5vw, 30px);
+  }
+  #access-status .access-badge {
+    width: 150px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .login-spinner,
+  .access-orbit {
+    animation: login-spin 0.7s linear infinite;
+  }
+  .access-orbit {
+    animation-duration: 1.1s;
+  }
+  @keyframes login-spin {
+    to {
+      transform: rotate(1turn);
+    }
+  }
+  [data-access='checking'] #access-status {
+    animation: access-in .28s ease-out both;
+  }
+  [data-access='verified'] .access-badge {
+    animation: access-confirm .42s ease-out;
+  }
+  [data-access='verified'] .access-check {
+    stroke-dasharray: 1;
+    animation: draw-check .32s .06s ease-out both;
+  }
+  [data-access='verified'] #access-status :is(strong, p) {
+    animation: access-in .24s ease-out both;
+  }
+  @keyframes access-in {
+    from {
+      opacity: 0;
+      transform: translateY(10px);
+    }
+  }
+  @keyframes draw-check {
+    from { stroke-dashoffset: 1; }
+    to { stroke-dashoffset: 0; }
+  }
+  @keyframes access-confirm {
+    0% { transform: scale(.94); }
+    55% { transform: scale(1.055); }
+  }
+  ::view-transition-old(root) {
+    animation: login-exit .3s ease-in both;
+  }
+  ::view-transition-new(root) {
+    animation: dashboard-in .45s cubic-bezier(.22, 1, .36, 1) both;
+  }
+  @keyframes login-exit {
+    to {
+      opacity: 0;
+      transform: scale(1.025);
+    }
+  }
+  @keyframes dashboard-in {
+    from {
+      opacity: 0;
+      transform: translateY(14px);
+    }
+  }
+}
 #login-alert {
   font-size: max(14px, calc(18 * var(--u)));
   margin: calc(-25 * var(--u)) 0 calc(15 * var(--u));

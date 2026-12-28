@@ -2,7 +2,17 @@
 
 ## Local use on this PC
 
-Double-click **Start SWM Portal.cmd** to start the local service and open the dashboard. If it is already running, open [SWM Rates Portal](http://127.0.0.1:4317/dist/dashboard/index.html) or the root `index.html`. A browser cannot start the database process from an HTML file. For a foreground session use `npm start` and stop it with Ctrl+C.
+Double-click **index.html**. The login screen opens immediately while the browser checks the local service and requests startup if needed. Select **Open** if your browser asks. You can enter your details and press **Enter** or select **Sign in** while the service starts. The portal shows **Verifying your access** while checking your credentials. A green check and personal welcome appear once access is confirmed. If the browser blocked startup, select **Sign in** again and allow the portal to open.
+
+Enter your user ID and password each time you open or refresh the portal. Each tab signs in independently. You can return to your saved drafts after signing in again.
+
+The service runs in the background after launch. Nothing starts at Windows sign-in. The [direct portal URL](http://127.0.0.1:4317/dist/dashboard/index.html) works while the service is running. **Start SWM Portal.cmd** remains available as a backup. For a foreground session, run `npm start` and stop it with Ctrl+C.
+
+### Windows launcher setup
+
+The launcher is installed for the current Windows account. After moving the project, changing the Node.js installation path or setting up another Windows account, run `.\server\register-launcher.ps1` from the project folder in PowerShell. This builds the small Windows launcher with the .NET Framework compiler and registers only `swm-rates://open/`. The launcher runs the configured local `server/launch.mjs` without passing any link data to Node.
+
+To remove the link handler and its executable, run `.\server\register-launcher.ps1 -Uninstall`. This leaves the database, browser settings and other file associations alone.
 
 Use the assigned user ID in the email field. The signed-in account menu contains sign-out, exchange rate overrides and the administrator inbox. Password and access requests stay in the local database. The inbox does not send email or change credentials.
 
@@ -59,4 +69,4 @@ Stock maintenance is intentionally command-line only. Use `node server/setup.mjs
 
 ## Development
 
-Use Node.js 26 and Chrome or Edge, or set `SWM_BROWSER` to a Chromium executable. Run `npm ci` for a new installation, `npm run build` after editing source assets, and `npm test` for the isolated tests. The browser checks run on a private temporary database and exercise login, pricing, draft recovery, client history, photo uploads, PDF input, link sharing, PIN access and mobile widths. The portal serves a restricted set of dashboard assets. Static site publishing cannot run the SQLite service.
+Use Node.js 26 and Chrome or Edge, or set `SWM_BROWSER` to a Chromium executable. Run `npm ci` for a new installation, `npm run build` after editing source assets, and `npm test` for the isolated tests. The build generates both entry pages from the login form in `src/html/dashboard/index.html` and the wrapper in `src/html/index.html`. The browser checks run on a private temporary database and exercise login, pricing, draft recovery, client history, photo uploads, PDF input, link sharing, PIN access and mobile widths. The portal serves a restricted set of dashboard assets. Static site publishing cannot run the SQLite service.

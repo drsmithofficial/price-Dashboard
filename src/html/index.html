@@ -3,13 +3,19 @@
   <head>
     <meta charset="utf-8" />
     <title>SWM Rates Portal</title>
-    <link rel="icon" href="data:," />
-    <script>
-      const local = location.protocol === 'file:' || ['127.0.0.1', 'localhost'].includes(location.hostname);
-      location.replace(local ? 'http://127.0.0.1:4317/dist/dashboard/index.html' : 'dashboard/index.html');
-    </script>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0e2854" />
+    <meta name="referrer" content="no-referrer" />
+    <meta http-equiv="Content-Security-Policy" content="form-action http://127.0.0.1:4317" />
+    <link rel="icon" href="assets/portal/mark.svg" />
+    <link rel="stylesheet" href="assets/portal/style.css?v=4" />
+    <link rel="stylesheet" href="assets/portal/login.css?v=3" />
+    <script defer src="assets/portal/login.js?v=2"></script>
+    <script defer src="assets/portal/entry.js?v=4" data-dashboard="dashboard/index.html"></script>
   </head>
   <body>
+    <!-- login-icons -->
+    <!-- login-form -->
     <noscript>Enable JavaScript to open the SWM Rates Portal.</noscript>
   </body>
 </html>

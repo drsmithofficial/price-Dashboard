@@ -17,4 +17,21 @@ const map = scss.slice(
   scss.indexOf('//', scss.indexOf('pointer-events: none;', scss.indexOf('#location-status:not(:empty)')))
 );
 writeFileSync(target + '/map.css', compileString(map).css);
-for (const p of ['dashboard/index.html', 'index.html']) copyFileSync('src/html/' + p, 'dist/' + p);
+copyFileSync('src/html/dashboard/index.html', 'dist/dashboard/index.html');
+
+// Render the same login without dashboard scripts, map assets or server calls.
+// File URLs cannot reliably reference a separate SVG sprite, so embed just
+// the five symbols that the sign-in form needs.
+const dashboard = readFileSync('src/html/dashboard/index.html', 'utf8');
+const signin = dashboard.slice(dashboard.indexOf('<div id="signin">'), dashboard.indexOf('<div id="workspace"')).trim();
+const sprite = readFileSync(target + '/icons.svg', 'utf8');
+const symbols = ['mail', 'lock', 'eye', 'eye-off', 'arrow-right'].map((id) => {
+  const start = sprite.indexOf(`<symbol id="${id}"`);
+  if (start < 0) throw new Error('Missing login icon ' + id);
+  return sprite.slice(start, sprite.indexOf('</symbol>', start) + '</symbol>'.length);
+});
+const entry = readFileSync('src/html/index.html', 'utf8')
+  .replace('<!-- login-icons -->', `<svg aria-hidden="true" style="position:absolute;width:0;height:0"><defs>${symbols.join('')}</defs></svg>`)
+  .replace('<!-- login-form -->', signin.replaceAll('../assets/portal/icons.svg#', '#'));
+writeFileSync('dist/index.html', entry);
+writeFileSync('index.html', entry.replaceAll('"assets/portal/', '"dist/assets/portal/').replace('"dashboard/index.html"', '"dist/dashboard/index.html"'));

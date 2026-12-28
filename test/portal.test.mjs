@@ -1,13 +1,15 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, existsSync, writeFileSync, unlinkSync, rmdirSync } from 'node:fs';
+import { mkdtempSync, existsSync, readFileSync, writeFileSync, unlinkSync, rmdirSync } from 'node:fs';
 import { once } from 'node:events';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { randomInt } from 'node:crypto';
 import { chromium } from 'playwright-core';
 import sharp from 'sharp';
 import { utils, write } from '@e965/xlsx';
+import { launch } from '../server/launch.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'swm-tests-'));
 process.env.SWM_DATA = dir;
@@ -35,17 +37,33 @@ after(async () => {
     if (existsSync(join(dir, name))) unlinkSync(join(dir, name));
   rmdirSync(dir);
 });
-async function request(route, cookie = '', data, expected = 200) {
+async function request(route, auth, data, expected = 200) {
   const r = await fetch(base + '/api/' + route, {
     method: data ? 'POST' : 'GET',
-    headers: { 'X-SWM': '1', cookie },
+    headers: { 'X-SWM': '1', ...auth },
     body: data ? JSON.stringify(data) : undefined
   });
   const json = await r.json();
   assert.equal(r.status, expected, json?.error || route);
-  return route === 'login' ? r.headers.get('set-cookie')?.split(';')[0] : json;
+  if (route === 'login' && r.ok) return { cookie: r.headers.get('set-cookie').split(';')[0], 'X-SWM-Session': json.sessionKey };
+  return json;
 }
 const login = (user) => request('login', '', { username: user, password });
+async function assertSignedOut(page) {
+  await page.waitForSelector('#login');
+  assert.ok(await page.locator('#workspace').isHidden());
+  assert.equal(await page.inputValue('#username'), '');
+  assert.equal(await page.inputValue('#password'), '');
+  assert.equal((await (await page.request.get(base + '/api/session')).json()).user, null);
+}
+async function signInAs(page, user) {
+  await assertSignedOut(page);
+  await page.fill('#username', user);
+  await page.fill('#password', password);
+  await page.click('#login [type=submit]');
+  await page.waitForSelector('.groups');
+  assert.ok((await page.innerText('.who')).includes('Test ' + user));
+}
 const editor = {
   confirmations: [{ id: 'item2', name: 'Test Bed', currency: 'INR', amount: '567', accepted: true }],
   client: { name: 'Customer', email: 'A@B', phone: 'ABC', address: 'New Delhi' },
@@ -70,6 +88,17 @@ test('Account protection, manual rates and price calculations', async () => {
   const owner = await login('owner'),
     staff = await login('employee'),
     admin = await login('admin');
+  const cookieOnly = { cookie: owner.cookie };
+  assert.deepEqual(await request('session', cookieOnly), { user: null });
+  await request('requests', cookieOnly, undefined, 401);
+  await request('requests', { ...owner, cookie: staff.cookie }, undefined, 401);
+  await request('requests', { ...owner, 'X-SWM-Session': hash(owner['X-SWM-Session']) }, undefined, 401);
+  const otherTab = await request('login', cookieOnly, { username: 'employee', password });
+  assert.equal(otherTab.cookie, owner.cookie);
+  assert.equal((await request('session', otherTab)).user.id, 'employee');
+  await request('logout', otherTab, {});
+  assert.deepEqual(await request('session', otherTab), { user: null });
+  assert.equal((await request('session', owner)).user.id, 'owner');
   await request('help', '', { contact: 'employee', kind: 'Password reset' });
   await request('requests', staff, undefined, 403);
   const inbox = await request('requests', owner);
@@ -256,8 +285,8 @@ function testSheet(format) {
 }
 test('Documents are authenticated lookups only and file amounts never set prices', async () => {
   const user = await login('employee');
-  const lookup = (file, type, cookie = user) =>
-    fetch(base + '/api/lookup?format=' + type, { method: 'POST', headers: { cookie, 'X-SWM': '1' }, body: file });
+  const lookup = (file, type, auth = user) =>
+    fetch(base + '/api/lookup?format=' + type, { method: 'POST', headers: { ...auth, 'X-SWM': '1' }, body: file });
   assert.equal((await lookup(testSheet('xlsx'), 'xlsx', '')).status, 401);
   assert.equal((await lookup(Buffer.from('bad file'), 'pdf')).status, 422);
   for (const type of ['xls', 'xlsx', 'csv']) {
@@ -290,7 +319,7 @@ test('Shared selling prices require explicit confirmation, with no overwriting o
   await request('confirm-price', employee, { ...price('12'), confirmations: price('15').confirmations }, 422);
   const responses = await Promise.all(
     [employee, admin].map((user) =>
-      fetch(base + '/api/confirm-price', { method: 'POST', headers: { 'X-SWM': '1', cookie: user }, body: JSON.stringify(price('12')) })
+      fetch(base + '/api/confirm-price', { method: 'POST', headers: { 'X-SWM': '1', ...user }, body: JSON.stringify(price('12')) })
     )
   );
   assert.deepEqual(responses.map((r) => r.status).sort(), [200, 409]);
@@ -302,14 +331,274 @@ test('Shared selling prices require explicit confirmation, with no overwriting o
     await request('confirm-price', user, price('18'), 409);
   }
 });
-test('Full browser workflow, PI upload and link-only sharing', { timeout: 50000 }, async () => {
+const executablePath = [
+  process.env.SWM_BROWSER,
+  'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  '/usr/bin/chromium'
+].find((p) => p && existsSync(p));
+async function interceptLaunch(page) {
+  const launches = [];
+  // Do not start the real Windows application from browser tests.
+  await page.exposeFunction('recordLaunch', (href) => launches.push(href));
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'platform', { value: 'Win32' });
+    document.addEventListener(
+      'click',
+      (event) => {
+        const link = event.target.closest('a[href^="swm-rates:"]');
+        if (link) {
+          event.preventDefault();
+          window.recordLaunch(link.href);
+        }
+      },
+      true
+    );
+  });
+  return launches;
+}
+test('Instant login, on-demand startup and local index shortcuts', async () => {
+  const browser = await chromium.launch({ executablePath });
+  let stopped;
+  try {
+    const page = await browser.newPage({ viewport: { width: 320, height: 640 } });
+    page.setDefaultTimeout(4000);
+    const target = 'http://127.0.0.1:4317/dist/dashboard/index.html';
+    const coldPort = randomInt(30000, 40000);
+    let service = null;
+    const launches = await interceptLaunch(page);
+    // Never use the real portal database, even if the user has the service running.
+    await page.route('http://127.0.0.1:4317/**', async (route) => {
+      if (!service) return route.abort('connectionrefused');
+      const url = new URL(route.request().url());
+      const response = await fetch(service + url.pathname + url.search);
+      await route.fulfill({
+        status: response.status,
+        contentType: response.headers.get('content-type'),
+        body: Buffer.from(await response.arrayBuffer())
+      });
+    });
+    await page.goto(pathToFileURL('index.html').href);
+    await page.waitForSelector('#login');
+    assert.equal(await page.locator('.login-label').innerText(), 'Sign in');
+    assert.equal(await page.locator('#offline').count(), 0);
+    assert.equal(await page.locator('#login-alert').isVisible(), false);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.waitForEvent('requestfailed', (request) => request.url().includes('mark.svg?check='));
+    assert.deepEqual(launches, ['swm-rates://open/']);
+    // Simulate accepting the prompt, then start a real, isolated Node service.
+    const child = await launch(coldPort, 'test/launcher-service.mjs');
+    child.ref();
+    stopped = once(child, 'exit');
+    service = 'http://127.0.0.1:' + coldPort;
+    await page.waitForURL(target);
+    await page.waitForSelector('#login');
+    assert.equal(await launch(coldPort, 'test/launcher-service.mjs'), undefined, 'Reuses the same service');
+    assert.equal(page.context().pages().length, 1);
+    assert.equal(launches.length, 1);
+    service = base;
+    for (const path of ['index.html', 'dist/index.html', 'dist/dashboard/index.html']) {
+      await page.goto(pathToFileURL(path).href, { waitUntil: 'commit' });
+      await page.waitForURL(target);
+      await page.waitForSelector('#login');
+    }
+    assert.equal(launches.length, 1, 'A running portal must never prompt to launch again');
+  } finally {
+    await browser.close();
+    if (stopped) assert.deepEqual(await stopped, [0, null]);
+  }
+});
+test('Blocked launch keeps the login usable and retries only on request', async () => {
+  const browser = await chromium.launch({ executablePath });
+  try {
+    const page = await browser.newPage({ viewport: { width: 320, height: 640 }, reducedMotion: 'reduce' });
+    const launches = await interceptLaunch(page);
+    await page.route('http://127.0.0.1:4317/**', (route) => route.abort('connectionrefused'));
+    await page.clock.install();
+    await page.goto(pathToFileURL('dist/index.html').href);
+    await page.waitForSelector('#login');
+    await page.fill('#username', 'employee');
+    await page.fill('#password', 'test-only');
+    await page.click('#login [type=submit]');
+    assert.equal(await page.locator('.login-spinner').evaluate((el) => getComputedStyle(el).animationName), 'none');
+    await page.clock.fastForward(10500);
+    await page.waitForSelector('#login-alert');
+    assert.equal(await page.inputValue('#username'), 'employee');
+    assert.equal(await page.inputValue('#password'), 'test-only');
+    assert.ok(await page.locator('#login [type=submit]').isEnabled());
+    assert.equal(launches.length, 1);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.click('#login [type=submit]');
+    assert.equal(launches.length, 2);
+  } finally {
+    await browser.close();
+  }
+});
+test('Sign in during startup keeps input in the same tab, verifies once and handles failure', async () => {
+  // Point the built entry at the disposable service. Navigation, form submission,
+  // CSP, cookies and request headers are all handled by the real browser.
+  const entryPath = join(dir, 'entry.js');
+  const htmlPath = join(dir, 'index.html');
+  const fixture = (path) => readFileSync(path, 'utf8').replaceAll(':4317', ':' + port);
+  writeFileSync(entryPath, fixture('dist/assets/portal/entry.js'));
+  writeFileSync(htmlPath, fixture('index.html').replace('dist/assets/portal/entry.js', 'entry.js')
+    .replaceAll('dist/assets/portal/', pathToFileURL('dist/assets/portal/').href));
+  const browser = await chromium.launch({ executablePath });
+  try {
+    const context = await browser.newContext({ viewport: { width: 390, height: 790 } });
+    const page = await context.newPage();
+    page.setDefaultTimeout(5000);
+    const launches = await interceptLaunch(page);
+    const errors = [];
+    let running = false;
+    let submissions = 0;
+    let handoff;
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('request', (r) => {
+      if (r.url().includes(password)) errors.push('Credential in URL');
+      if (r.url() === base + '/entry-login') submissions++;
+      if (r.url() === base + '/api/complete-login') handoff = r.postDataJSON().handoff;
+    });
+    await page.route(base + '/dist/assets/portal/mark.svg?check=*', (r) => running ? r.continue() : r.abort('connectionrefused'));
+    const stages = [];
+    await page.exposeFunction('recordStage', (text) => stages.push(text));
+    await page.goto(pathToFileURL(htmlPath).href);
+    await page.evaluate(() => {
+      const label = document.querySelector('.login-label');
+      new MutationObserver(() => window.recordStage(label.textContent)).observe(label, { childList: true });
+    });
+    await page.fill('#username', 'employee');
+    await page.fill('#password', password);
+    await page.click('#reveal');
+    assert.equal(await page.getAttribute('#password', 'type'), 'text');
+    await page.click('#login [type=submit]');
+    assert.equal(await page.getAttribute('#password', 'type'), 'password');
+    assert.equal(await page.innerText('.login-label'), 'Connecting…');
+    assert.ok(await page.locator('.login-spinner').isVisible());
+    assert.equal(submissions, 0);
+    assert.equal(await page.locator('#login [type=submit]').isDisabled(), true);
+    assert.equal(await page.inputValue('#username'), 'employee');
+    assert.equal(await page.inputValue('#password'), password);
+    running = true;
+    await page.waitForSelector('#login[data-access=checking] .access-badge');
+    await page.waitForSelector('#login[data-access=verified] .access-check');
+    assert.equal(await page.innerText('#access-status strong'), 'Welcome, Test');
+    assert.ok(await page.locator('#workspace').isHidden());
+    await page.waitForSelector('.groups');
+    assert.ok(await page.locator('#access-status').isHidden());
+    assert.deepEqual(stages, ['Connecting…', 'Verifying…']);
+    assert.equal(page.url(), base + '/dist/dashboard/index.html');
+    assert.equal(page.context().pages().length, 1);
+    assert.equal(submissions, 1);
+    assert.deepEqual(launches, ['swm-rates://open/']);
+    assert.deepEqual(errors, []);
+    assert.ok(handoff);
+    const replay = await page.request.post(base + '/api/complete-login', { headers: { 'X-SWM': '1' }, data: { handoff } });
+    assert.equal(replay.status(), 401);
+    // Reopen the actual shortcut with the first login's browser cookie still present.
+    const reopened = await context.newPage();
+    reopened.setDefaultTimeout(5000);
+    await interceptLaunch(reopened);
+    const automaticRequests = [];
+    reopened.on('request', (r) => {
+      if (r.url().startsWith(base + '/api/')) automaticRequests.push(r.url());
+    });
+    await reopened.goto(pathToFileURL(htmlPath).href, { waitUntil: 'commit' });
+    await reopened.waitForURL(base + '/dist/dashboard/index.html');
+    await assertSignedOut(reopened);
+    assert.deepEqual(automaticRequests, []);
+    await signInAs(reopened, 'owner');
+    assert.equal(await page.evaluate(async () => (await api('session')).user.id), 'employee');
+    await reopened.goto('about:blank');
+    await reopened.goBack();
+    await assertSignedOut(reopened);
+    await reopened.goto(base + '/index.html#signed-in');
+    await assertSignedOut(reopened);
+    await reopened.close();
+    await page.reload();
+    await assertSignedOut(page);
+    running = false;
+    await page.goto(pathToFileURL(htmlPath).href);
+    await page.fill('#username', 'employee');
+    await page.fill('#password', 'incorrect');
+    running = true;
+    await page.click('#login [type=submit]');
+    await page.waitForSelector('#login-alert');
+    assert.match(await page.innerText('#login-alert'), /Incorrect user ID or password/);
+    assert.ok(await page.locator('#login [type=submit]').isEnabled());
+    assert.ok(await page.locator('.login-spinner').isHidden());
+    assert.ok(await page.locator('#workspace').isHidden());
+    await page.fill('#username', 'employee');
+    await page.fill('#password', 'incorrect');
+    let release;
+    const held = new Promise((resolve) => (release = resolve));
+    await page.route(base + '/api/login', async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.press('#password', 'Enter');
+    await page.waitForSelector('[data-access=checking] .access-badge');
+    assert.match(await page.innerText('#access-status'), /Checking your SWM employee credentials/);
+    assert.equal(await page.locator('.access-orbit').evaluate((el) => getComputedStyle(el).animationName), 'login-spin');
+    assert.ok(await page.locator('#login-alert').isHidden());
+    release();
+    await page.waitForSelector('#login-alert');
+    assert.match(await page.innerText('#login-alert'), /Incorrect user ID or password/);
+    assert.ok(await page.locator('#login [type=submit]').isEnabled());
+    assert.ok(await page.locator('.access-badge').isHidden());
+    assert.ok(await page.locator('#workspace').isHidden());
+    assert.ok(await page.evaluate(() => document.activeElement.id === 'password'));
+    assert.ok(await page.locator('#toast').isHidden());
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    unlinkSync(entryPath);
+    unlinkSync(htmlPath);
+  }
+});
+test('Enter waits for employee verification and welcomes only the signed-in employee', async () => {
+  const browser = await chromium.launch({ executablePath });
+  let resume;
+  try {
+    const page = await browser.newPage({ viewport: { width: 320, height: 640 } });
+    page.setDefaultTimeout(5000);
+    const waiting = new Promise((resolve) => (resume = resolve));
+    let submissions = 0;
+    page.on('request', (r) => {
+      if (r.url() === base + '/api/login') submissions++;
+    });
+    await page.route(base + '/api/session', async (route) => {
+      await waiting;
+      await route.continue();
+    });
+    await page.goto(base);
+    await page.fill('#username', 'employee');
+    await page.fill('#password', password);
+    const initial = await page.locator('#login').boundingBox();
+    await page.press('#password', 'Enter');
+    await page.keyboard.press('Enter');
+    // Even after the animation has run, the pending session must keep the portal locked.
+    await page.waitForTimeout(1200);
+    assert.equal(submissions, 1);
+    assert.ok(await page.locator('[data-access=checking] .access-badge').isVisible());
+    assert.ok(await page.locator('#workspace').isHidden());
+    assert.ok(await page.locator('.access-check').isHidden());
+    assert.ok(await page.locator('#login [type=submit]').isDisabled());
+    assert.deepEqual(await page.locator('#login').boundingBox(), initial);
+    resume();
+    await page.waitForSelector('[data-access=verified] .access-check');
+    assert.match(await page.innerText('#access-status'), /Welcome, Test/);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.waitForSelector('.groups');
+    assert.ok(await page.locator('#signin').isHidden());
+    assert.equal(await page.inputValue('#password'), '');
+  } finally {
+    resume?.();
+    await browser.close();
+  }
+});
+test('Full browser workflow, PI upload and link-only sharing', { timeout: 65000 }, async () => {
   importProducts([{ sheet: 'HF', code: 'test4', row: 4, cost: null, name: 'Unpriced Table' }]);
-  const executablePath = [
-    process.env.SWM_BROWSER,
-    'C:/Program Files/Google/Chrome/Application/chrome.exe',
-    'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
-    '/usr/bin/chromium'
-  ].find((p) => p && existsSync(p));
   const browser = await chromium.launch({ executablePath });
   const context = await browser.newContext({ viewport: { width: 1366, height: 870 }, permissions: ['clipboard-read', 'clipboard-write'] });
   const p = await context.newPage();
@@ -383,6 +672,7 @@ test('Full browser workflow, PI upload and link-only sharing', { timeout: 50000 
     await click('[data-act=currency]');
     assert.equal(await p.locator('dialog[open] .step-back').innerText(), 'Back to product rates');
     await click('[data-code=INR]');
+    await p.waitForSelector('#products .catalog');
     await p.fill('#search', 'Unpriced Table');
     await click('[data-act=add-rate]');
     await p.fill('dialog [name=amount]', '1000');
@@ -430,6 +720,7 @@ test('Full browser workflow, PI upload and link-only sharing', { timeout: 50000 
       .toBuffer();
     await p.setInputFiles('input[type=file]', { name: 'test.png', mimeType: 'image/png', buffer: file });
     await p.waitForSelector('.thumb');
+    await p.waitForFunction(() => document.querySelector('.thumb')?.naturalWidth > 0);
     await click('[data-act=custom]');
     await p.fill('[data-custom]', 'Manual');
     await p.fill('[data-amount]', '43');
@@ -443,6 +734,7 @@ test('Full browser workflow, PI upload and link-only sharing', { timeout: 50000 
     await p.setViewportSize({ width: 1366, height: 870 });
     await p.waitForFunction(() => document.querySelector('#save-status')?.textContent === 'Draft saved');
     await p.reload();
+    await signInAs(p, 'owner');
     await click('.banner [data-act=drafts]');
     await p.waitForSelector('.draft-row');
     assert.equal(await p.locator('.draft-row').count(), 1);
@@ -472,6 +764,7 @@ test('Full browser workflow, PI upload and link-only sharing', { timeout: 50000 
     const secondTab = await p.context().newPage();
     secondTab.setDefaultTimeout(5000);
     await secondTab.goto(base);
+    await signInAs(secondTab, 'owner');
     await secondTab.click('.banner [data-act=drafts]');
     const activeRow = secondTab.locator('.draft-row').filter({ hasText: 'New clinic' });
     await activeRow.waitFor();
@@ -541,7 +834,9 @@ test('Full browser workflow, PI upload and link-only sharing', { timeout: 50000 
     customer.on('pageerror', (e) => errors.push(e.message));
     // Build an independent text fixture for the PI importer.
     await customer.setContent('<p>1. Monitor</p><p>2. Manual</p>');
-    const pdfLookup = await p.request.post(base + '/api/lookup?format=pdf', { headers: { 'X-SWM': '1' }, data: await customer.pdf() });
+    const pdfLookup = await p.request.post(base + '/api/lookup?format=pdf', {
+      headers: { 'X-SWM': '1', 'X-SWM-Session': await p.evaluate(() => sessionKey) }, data: await customer.pdf()
+    });
     assert.deepEqual(
       (await pdfLookup.json()).rows.map((r) => r.name),
       ['Monitor', 'Manual']
@@ -607,6 +902,7 @@ test('Full browser workflow, PI upload and link-only sharing', { timeout: 50000 
     await click('[data-code=INR]');
     await p.fill('[name=name]', 'Reload straight after typing');
     await p.reload();
+    await signInAs(p, 'owner');
     await click('.banner [data-act=drafts]');
     await p.waitForSelector('.draft-row');
     assert.match(await p.locator('.draft-row').innerText(), /Reload straight after typing/);
@@ -672,15 +968,22 @@ test('Full browser workflow, PI upload and link-only sharing', { timeout: 50000 
     assert.equal(await p.locator('.pin-list output').innerText(), revealed);
     assert.deepEqual(errors, []);
 
-    const idlePage = await browser.newPage();
+    const idlePage = await browser.newPage({ reducedMotion: 'reduce' });
     idlePage.setDefaultTimeout(5000);
     const start = Date.now();
     await idlePage.clock.install({ time: new Date(start) });
     await idlePage.clock.pauseAt(new Date(start + 60000));
-    const auth = await idlePage.request.post(base + '/api/login', { headers: { 'X-SWM': '1' }, data: { username: 'admin', password } });
-    assert.equal(auth.status(), 200);
     await idlePage.goto(base);
+    await idlePage.fill('#username', 'admin');
+    await idlePage.fill('#password', password);
+    await idlePage.press('#password', 'Enter');
+    await idlePage.waitForSelector('[data-access=checking] .access-badge');
+    assert.equal(await idlePage.locator('.access-orbit').evaluate((el) => getComputedStyle(el).animationName), 'none');
+    await idlePage.clock.fastForward(1050);
+    await idlePage.waitForSelector('[data-access=verified] .access-check');
+    await idlePage.clock.fastForward(850);
     await idlePage.waitForSelector('.groups');
+    const key = await idlePage.evaluate(() => sessionKey);
     await idlePage.clock.fastForward(899000);
     assert.ok(await idlePage.isVisible('#workspace'));
     await idlePage.clock.fastForward(1000);
@@ -688,7 +991,8 @@ test('Full browser workflow, PI upload and link-only sharing', { timeout: 50000 
     assert.equal(await idlePage.locator('#login-alert').textContent(), '');
     assert.equal(await idlePage.isVisible('#login-alert'), false);
     assert.equal(await idlePage.isVisible('#toast'), false);
-    assert.equal((await (await idlePage.request.get(base + '/api/session')).json()).user, null);
+    const expired = await idlePage.request.get(base + '/api/session', { headers: { 'X-SWM-Session': key } });
+    assert.equal((await expired.json()).user, null);
     await idlePage.close();
   } catch (e) {
     await shot('test-error');

@@ -48,6 +48,38 @@ const assets =
 const idle = 15 * 60 * 1000;
 const dummy = passwordHash(token());
 const failures = new Map();
+// Only an entry page that is still in use when the service becomes ready
+// needs to submit across origins. Its launch proof is short-lived and single-use.
+const launchProofs = new Set();
+const pendingLogins = new Map();
+function authenticate(username, password) {
+  const key = 'login:' + clean(username).toLowerCase();
+  throttle(key);
+  const u = get('SELECT id,verifier FROM users WHERE id=?', key.slice(6));
+  const ok = matches(String(password || ''), u?.verifier || dummy) && !!u;
+  throttle(key, ok);
+  allow(ok, 'Incorrect user ID or password.', 401);
+  return u.id;
+}
+// The HttpOnly cookie binds sessions to the browser. Only the document that
+// submitted credentials receives the second part, kept exclusively in memory.
+function startSession(req, setCookie, user) {
+  const existing = cookie(req, 'swm');
+  const browser = /^[\w-]{43}$/.test(existing) ? existing : token();
+  const sessionKey = token();
+  const imageKey = hash(sessionKey);
+  run('INSERT INTO sessions VALUES(?,?,?)', hash(browser + ':' + imageKey), user, Date.now());
+  setCookie('swm', browser, '/api');
+  event(user, 'Signed in');
+  return { ok: true, sessionKey, imageKey };
+}
+function sessionId(req, imageKey) {
+  const browser = cookie(req, 'swm');
+  const key = req.headers['x-swm-session'];
+  // An <img> can use the derived image key, never the API key, in its URL.
+  const selector = key ? hash(key) : imageKey;
+  return browser && selector ? hash(browser + ':' + selector) : null;
+}
 // A duplicate-contact lookup grants the current session access only to the matching client records.
 const clientGrants = new Map();
 function throttle(key, pass) {
@@ -79,8 +111,8 @@ function cookie(req, key) {
       ?.slice(key.length + 1) || ''
   );
 }
-function session(req) {
-  const sid = hash(cookie(req, 'swm'));
+function session(sid) {
+  if (!sid) return null;
   const u = get(
     'SELECT u.id,u.name,u.position,u.role FROM sessions s JOIN users u ON u.id=s.staff WHERE s.id=? AND s.touched>?',
     sid,
@@ -120,8 +152,9 @@ async function request(req, res) {
     res.writeHead(303, { Location: href });
     res.end();
   };
-  const setCookie = (key, value, scope) =>
-    res.setHeader('Set-Cookie', key + '=' + value + '; HttpOnly; SameSite=Strict; Path=' + scope + (value ? '' : '; Max-Age=0'));
+  const setCookie = (key, value, scope, seconds) =>
+    res.appendHeader('Set-Cookie', key + '=' + value + '; HttpOnly; SameSite=Strict; Path=' + scope +
+      (seconds === undefined ? '' : '; Max-Age=' + seconds));
   res.setHeader('Cache-Control', 'no-store');
   // A same-origin PIN form needs its Origin header. No external site receives the link.
   res.setHeader('Referrer-Policy', path.startsWith('/view/') ? 'same-origin' : 'no-referrer');
@@ -133,6 +166,41 @@ async function request(req, res) {
   );
   allow(req.headers.host === '127.0.0.1:' + port || req.headers.host === 'localhost:' + port, 'Use the local portal address.', 403);
   if (req.headers.host !== '127.0.0.1:' + port) return go(origin + path);
+  if (req.method === 'GET' && path === '/entry-check') {
+    // Only this credential-free document may be framed by local shortcuts.
+    // Neither the portal nor its APIs can be embedded or read cross-origin.
+    allow(req.headers['sec-fetch-dest'] === 'iframe' && launchProofs.size < 128, 'Open the local portal.', 403);
+    const proof = token();
+    launchProofs.add(proof);
+    setTimeout(() => launchProofs.delete(proof), 15000).unref();
+    res.removeHeader('X-Frame-Options');
+    res.setHeader('Content-Security-Policy',
+      `default-src 'none'; script-src 'nonce-${proof}'; frame-ancestors file: http://127.0.0.1:* http://localhost:*; base-uri 'none'`);
+    return html(`<!doctype html><script nonce="${proof}">if(parent===top)parent.postMessage({swmProof:"${proof}"},"*")</script>`);
+  }
+  if (post && path === '/entry-login') {
+    const from = req.headers.origin;
+    allow((from === 'null' || /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(from)) &&
+      req.headers['sec-fetch-dest'] === 'document' &&
+      req.headers['content-type'] === 'application/x-www-form-urlencoded', 'Open the local portal.', 403);
+    const form = new URLSearchParams((await body(req, 16384)).toString());
+    allow(launchProofs.delete(form.get('proof')), 'Reopen the portal to sign in.', 403);
+    try {
+      const user = authenticate(form.get('username'), form.get('password'));
+      // A form submitted while the service starts crosses a navigation.
+      // Bind that redirect to one fresh login and consume it exactly once.
+      const handoff = token();
+      const ticket = token();
+      pendingLogins.set(handoff, { user, ticket, until: Date.now() + 15000 });
+      setTimeout(() => pendingLogins.delete(handoff), 15000).unref();
+      setCookie('swm-entry', ticket, '/api/complete-login', 15);
+      return go(dashboard + '#signed-in=' + handoff);
+    } catch (err) {
+      if (err.status === 401) return go(dashboard + '#invalid-login');
+      if (err.status === 429) return go(dashboard + '#login-limit');
+      throw err;
+    }
+  }
   allow(!post || !req.headers.origin || req.headers.origin === origin, 'Open the portal on this computer.', 403);
   if (!post && ['/', '/index.html', '/dist/index.html'].includes(path)) return go(dashboard);
   if (!post && (path === dashboard || assets.test(path))) {
@@ -188,21 +256,21 @@ async function request(req, res) {
     allow(b && typeof b === 'object', 'Invalid form.');
   }
   if (action === 'POST login') {
-    const key = 'login:' + clean(b.username).toLowerCase();
-    throttle(key);
-    const u = get('SELECT id,verifier FROM users WHERE id=?', key.slice(6));
-    const ok = matches(String(b.password || ''), u?.verifier || dummy) && !!u;
-    throttle(key, ok);
-    allow(ok, 'Incorrect user ID or password.', 401);
-    const id = token();
-    run('INSERT INTO sessions VALUES(?,?,?)', hash(id), u.id, Date.now());
-    setCookie('swm', id, '/api');
-    event(u.id, 'Signed in');
-    return send({ ok: true });
+    return send(startSession(req, setCookie, authenticate(b.username, b.password)));
   }
+  if (action === 'POST complete-login') {
+    const pending = pendingLogins.get(b.handoff);
+    allow(pending && pending.until > Date.now() && pending.ticket === cookie(req, 'swm-entry'), 'Please sign in again.', 401);
+    pendingLogins.delete(b.handoff);
+    setCookie('swm-entry', '', '/api/complete-login', 0);
+    return send(startSession(req, setCookie, pending.user));
+  }
+  const sid = sessionId(req, action === 'GET image' ? url.searchParams.get('photo') : null);
   if (action === 'POST logout') {
-    run('DELETE FROM sessions WHERE id=?', hash(cookie(req, 'swm')));
-    setCookie('swm', '', '/api');
+    if (sid) {
+      run('DELETE FROM sessions WHERE id=?', sid);
+      clientGrants.delete(sid);
+    }
     return send({ ok: true });
   }
   if (action === 'POST help') {
@@ -213,10 +281,9 @@ async function request(req, res) {
       run('INSERT INTO requests(created,kind,contact) VALUES(?,?,?)', Date.now(), b.kind, contact);
     return send({ ok: true });
   }
-  const u = session(req);
+  const u = session(sid);
   if (action === 'GET session') return send(u ? bootstrap(u) : { user: null });
   allow(u, 'Session expired. Sign in again.', 401);
-  const sid = hash(cookie(req, 'swm'));
   if (['GET quote', 'POST share'].includes(action)) {
     const id = Number(action === 'POST share' ? b.id : url.searchParams.get('id'));
     allow(Number.isSafeInteger(id) && id > 0, 'Select a quotation.');
